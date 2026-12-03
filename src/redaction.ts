@@ -132,8 +132,10 @@ const PATTERNS: PatternDef[] = [
   },
   {
     type: "url-credentials",
-    // curl -u user:password / --user user:password
-    re: /(?<=\bcurl\b[^\n]*?\s(?:-u|--user)(?:[ \t]+|=)["']?)[^\s"':]+:[^\s"']+/g,
+    // curl -u user:password / --user user:password. The look-behind is
+    // bounded (-u within 300 characters of curl, at most 8 blanks): unbounded
+    // it rescans the whole line at every position, quadratic on long lines.
+    re: /(?<=\bcurl\b[^\n]{0,300}?\s(?:-u|--user)(?:[ \t]{1,8}|=)["']?)[^\s"':]+:[^\s"']+/g,
   },
   {
     type: "url-token-param",
@@ -146,7 +148,7 @@ const PATTERNS: PatternDef[] = [
     // segment names a secret. Only the value is replaced; references such as
     // $API_KEY or ${API_KEY} are left alone. Listed last so a recognizable
     // token in the value keeps its specific type.
-    re: /(?<=\b(?:[A-Z][A-Z0-9]*_)*(?:TOKEN|KEY|SECRET|PASSWORD|PASSWD|PWD|PASS|CREDENTIALS?)[ \t]*=[ \t]*["']?)(?!\$)[^\s"'`]{6,}/g,
+    re: /(?<=\b(?:[A-Z][A-Z0-9]*_)*(?:TOKEN|KEY|SECRET|PASSWORD|PASSWD|PWD|PASS|CREDENTIALS?)[ \t]{0,8}=[ \t]{0,8}["']?)(?!\$)[^\s"'`]{6,}/g,
   },
 ];
 
