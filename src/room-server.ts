@@ -12,7 +12,7 @@ import type {
 } from "./types.js";
 import { JsonlRoomStore } from "./store.js";
 import { newId, slugifyName, stableId } from "./ids.js";
-import { redactSecrets } from "./redaction.js";
+import { redactName, redactSecrets } from "./redaction.js";
 
 interface RoomState {
   participants: Map<string, Participant>;
@@ -121,17 +121,21 @@ export class RoomHub {
     if (input?.mode !== undefined) assertEngagementMode(input.mode);
     const state = await this.getRoom(room);
     return this.runMutation(state, async () => {
-      const requestedIdentifier = slugifyName(input.identifier || input.name);
+      // Names are shown to every client and written to the log, so a secret
+      // pasted as a name is redacted before anything is derived from it.
+      const name = redactName(input.name);
+      const inputIdentifier = redactName(input.identifier);
+      const requestedIdentifier = slugifyName(inputIdentifier || name);
       const id = input.id || stableId(`${room}:${requestedIdentifier}`, "p");
       const now = new Date().toISOString();
       const existing = state.participants.get(id);
-      const identifier = slugifyName(input.identifier || existing?.identifier || input.name);
+      const identifier = slugifyName(inputIdentifier || existing?.identifier || name);
       // Re-registration (e.g. the agent's MCP server confirming readiness) must
       // merge with the existing record, not reset mode/client back to defaults.
       const participant: Participant = {
         id,
-        room,
-        name: input.name,
+        room: redactName(room),
+        name,
         identifier,
         type: input.type || existing?.type || "human",
         client: input.client || existing?.client || (input.type === "agent" ? "unknown" : "human"),
@@ -144,12 +148,12 @@ export class RoomHub {
 
       const event: RoomEvent = {
         id: newId("evt"),
-        room,
+        room: redactName(room),
         type: "participant_joined",
         participant,
         createdAt: now,
       };
-      await this.recordEvent(state, event);
+      await this.recordEvent(state, event, room);
       return participant;
     });
   }
@@ -182,12 +186,12 @@ export class RoomHub {
       };
       const event: RoomEvent = {
         id: newId("evt"),
-        room,
+        room: redactName(room),
         type: "participant_left",
         participant,
         createdAt: participant.lastSeenAt,
       };
-      await this.recordEvent(state, event);
+      await this.recordEvent(state, event, room);
       return true;
     });
   }
@@ -206,15 +210,15 @@ export class RoomHub {
       if (hits.length > 0) {
         const summary = hits.map((h) => h.type).join(", ");
         console.warn(
-          `[agent-room] redacted ${hits.length} secret-like token(s) from message in room="${room}" types=[${summary}]`,
+          `[agent-room] redacted ${hits.length} secret-like token(s) from message in room="${redactName(room)}" types=[${summary}]`,
         );
       }
 
       const message: RoomMessage = {
         id: newId("msg"),
-        room,
+        room: redactName(room),
         senderId: input.senderId,
-        senderName: input.senderName || sender?.name || input.senderId,
+        senderName: redactName(input.senderName || sender?.name || input.senderId),
         senderType: input.senderType || sender?.type || "human",
         content: redactedContent,
         mentions: detectMentions(redactedContent, [...state.participants.values()]),
@@ -222,12 +226,12 @@ export class RoomHub {
       };
       const event: RoomEvent = {
         id: newId("evt"),
-        room,
+        room: redactName(room),
         type: "message",
         message,
         createdAt: now,
       };
-      await this.recordEvent(state, event);
+      await this.recordEvent(state, event, room);
       if (sender) state.participants.set(sender.id, { ...sender, lastSeenAt: now });
       return message;
     });
@@ -236,7 +240,7 @@ export class RoomHub {
   async snapshot(room: string): Promise<RoomSnapshot> {
     const state = await this.getRoom(room);
     return {
-      room,
+      room: redactName(room),
       participants: [...state.participants.values()],
       messages: state.messages.values(),
     };
@@ -336,8 +340,8 @@ export class RoomHub {
     return state;
   }
 
-  private async recordEvent(state: RoomState, event: RoomEvent): Promise<void> {
-    await this.store.append(event);
+  private async recordEvent(state: RoomState, event: RoomEvent, room: string): Promise<void> {
+    await this.store.append(event, room);
     applyEvent(state, event);
     state.events.append(event);
     const payload = `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;

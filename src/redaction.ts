@@ -196,3 +196,12 @@ export function redactSecrets(raw: string): RedactionResult {
 
   return { content: out.join(""), hits: merged };
 }
+
+/**
+ * Redacted form of a name (room, participant, sender) for anything that is
+ * written to disk or sent to clients. Non-strings pass through unchanged so
+ * input validation elsewhere still sees them.
+ */
+export function redactName<T>(value: T): T {
+  return (typeof value === "string" ? redactSecrets(value).content : value) as T;
+}

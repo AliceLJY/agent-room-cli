@@ -1,6 +1,7 @@
 import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { dirname, extname, join } from "node:path";
+import { redactName } from "./redaction.js";
 import { roomFileStem } from "./store.js";
 import type { RoomMessage, RoomSnapshot } from "./types.js";
 
@@ -61,7 +62,14 @@ function shortId(): string {
   return randomBytes(3).toString("hex");
 }
 
-export function renderArchiveMarkdown(snapshot: RoomSnapshot, now: Date = new Date()): string {
+export function renderArchiveMarkdown(input: RoomSnapshot, now: Date = new Date()): string {
+  // Names are normally redacted when they enter the room; do it again here
+  // for snapshots built from older logs or by other callers.
+  const snapshot: RoomSnapshot = {
+    room: redactName(input.room),
+    participants: input.participants.map((p) => ({ ...p, name: redactName(p.name), identifier: redactName(p.identifier) })),
+    messages: input.messages.map((m) => (m && typeof m === "object" ? { ...m, senderName: redactName(m.senderName) } : m)),
+  };
   // A malformed message (e.g. one written by an older server without content)
   // must not fail the whole room's archive; skip it and say so.
   const messages = snapshot.messages.filter((m) => typeof m?.content === "string");
@@ -175,7 +183,8 @@ async function readEntry(file: string, room: string, sizeBytes: number): Promise
 
 export function matchRoomFilter(entry: ArchiveEntry, filter: string): boolean {
   // The frontmatter carries the exact room name (the parser trims values).
-  if (entry.room.trim() === filter.trim()) return true;
+  // Archives record the redacted room name, so compare against that too.
+  if (entry.room.trim() === filter.trim() || entry.room.trim() === redactName(filter).trim()) return true;
   // Convenience kept from before: `--room my_room` finds "my room". Only when
   // the filter is itself already in sanitized form and has a letter or digit;
   // otherwise every all-Chinese room would match every other one ("_" === "_").

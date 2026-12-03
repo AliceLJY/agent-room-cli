@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { appendFile, mkdir, open } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
+import { redactName } from "./redaction.js";
 import type { RoomEvent } from "./types.js";
 
 export class JsonlRoomStore {
@@ -20,8 +21,12 @@ export class JsonlRoomStore {
     return join(this.rootDir, `${legacyRoomFileStem(room)}.jsonl`);
   }
 
-  async append(event: RoomEvent): Promise<void> {
-    const file = this.eventFile(event.room);
+  /**
+   * `room` is the room's real name. event.room may be its redacted form, so it
+   * cannot be used to pick the file.
+   */
+  async append(event: RoomEvent, room: string = event.room): Promise<void> {
+    const file = this.eventFile(room);
     await mkdir(dirname(file), { recursive: true });
     await appendFile(file, JSON.stringify(event) + "\n", "utf8");
   }
@@ -70,7 +75,8 @@ export class JsonlRoomStore {
         }
         // A file can hold another room's lines (legacy shared file names);
         // never let them leak into this room.
-        if (!event || typeof event !== "object" || event.room !== room) continue;
+        // Events carry the redacted room name (see RoomHub).
+        if (!event || typeof event !== "object" || (event.room !== room && event.room !== redactName(room))) continue;
         if (event.type === "message" && typeof event.message?.content !== "string") {
           console.warn(`[agent-room] skipped message without string content in ${file}:${index}`);
           continue;
@@ -96,7 +102,8 @@ const MAX_READABLE_STEM = 40;
  *   systems (the readable part is lower-cased; the hash is lower-case hex).
  */
 export function roomFileStem(room: string): string {
-  const readable = room
+  // The readable part must not carry a secret pasted as a room name.
+  const readable = redactName(room)
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, "_")
     .replace(/^[._]+|[._]+$/g, "")

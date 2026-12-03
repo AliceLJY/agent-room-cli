@@ -153,3 +153,48 @@ describe("redactSecrets edge cases", () => {
     expect(redactSecrets(`> Authorization: Basic ${basic}`).content).not.toContain(basic);
   });
 });
+
+describe("names pass the redactor before they are stored or sent", () => {
+  const TOKEN = "ghp_" + "N".repeat(36);
+
+  function everythingOnDisk(): string {
+    const names = readdirSync(dir);
+    return names.join("\n") + "\n" + names.map((f) => readFileSync(join(dir, f), "utf8")).join("\n");
+  }
+
+  it("redacts a participant name and a sender name", async () => {
+    const participant = await hub.registerParticipant("dev", { name: `bot ${TOKEN}`, type: "agent", client: "claude" });
+    expect(participant.name).toBe("bot [REDACTED:github-token]");
+    expect(participant.identifier).not.toContain(TOKEN.toLowerCase());
+
+    const message = await hub.sendMessage("dev", { senderId: "p_h", senderName: `me ${TOKEN}`, senderType: "human", content: "hello" });
+    expect(message.senderName).toBe("me [REDACTED:github-token]");
+
+    const snapshot = await hub.snapshot("dev");
+    const archive = renderArchiveMarkdown(snapshot);
+    for (const text of [everythingOnDisk(), JSON.stringify(snapshot), archive]) {
+      expect(text).not.toContain(TOKEN);
+      expect(text.toLowerCase()).not.toContain(TOKEN.toLowerCase());
+    }
+  });
+
+  it("redacts a room name in file names, log lines and output, and still reloads the room", async () => {
+    const room = `team ${TOKEN}`;
+    await hub.sendMessage(room, { senderId: "p_h", senderType: "human", content: "in the secret-named room" });
+    const snapshot = await hub.snapshot(room);
+    expect(snapshot.room).toBe("team [REDACTED:github-token]");
+    expect(snapshot.messages[0].room).toBe("team [REDACTED:github-token]");
+    expect(everythingOnDisk().toLowerCase()).not.toContain(TOKEN.toLowerCase());
+    expect(renderArchiveMarkdown(snapshot)).not.toContain(TOKEN);
+    expect(warnings.join("\n")).not.toContain(TOKEN);
+
+    const restarted = new RoomHub(new JsonlRoomStore(dir));
+    expect((await restarted.snapshot(room)).messages.map((m) => m.content)).toEqual(["in the secret-named room"]);
+  });
+
+  it("leaves ordinary names unchanged", async () => {
+    const participant = await hub.registerParticipant("开发 room", { name: "Claude Code", type: "agent", client: "claude" });
+    expect(participant.name).toBe("Claude Code");
+    expect(participant.room).toBe("开发 room");
+  });
+});
