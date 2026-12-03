@@ -1,4 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 
 export function tmuxAvailable(): boolean {
   try {
@@ -272,8 +273,13 @@ function containsSpinner(text: string): boolean {
   return /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/.test(text);
 }
 
-function safeSession(session: string): string {
-  return session.replace(/[^a-zA-Z0-9_.:%-]/g, "_");
+export function safeSession(session: string): string {
+  const sanitized = session.replace(/[^a-zA-Z0-9_.:%-]/g, "_");
+  if (sanitized === session) return sanitized;
+  // Sanitizing is lossy ("agent_room_小明" and "agent_room_小红" both become
+  // "agent_room___"); add a short hash of the original so two different
+  // names never share, and kill, one tmux session.
+  return `${sanitized}_${createHash("sha256").update(session, "utf8").digest("hex").slice(0, 8)}`;
 }
 
 function delay(ms: number): Promise<void> {

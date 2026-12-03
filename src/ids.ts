@@ -10,11 +10,13 @@ export function stableId(input: string, prefix = "p"): string {
 }
 
 export function slugifyName(name: string): string {
+  // Keep letters and digits of every script, so "小明" and "小红" stay two
+  // identifiers instead of both collapsing to "agent".
   return name
     .trim()
     .toLowerCase()
     .replace(/^@+/, "")
-    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/[^\p{L}\p{N}_-]+/gu, "-")
     .replace(/^-+|-+$/g, "")
     || "agent";
 }

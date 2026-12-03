@@ -10,6 +10,7 @@ import { classifyEvent } from "../src/engagement.js";
 import { slugifyName, stableId } from "../src/ids.js";
 import { detectMentions, RoomHub } from "../src/room-server.js";
 import { JsonlRoomStore } from "../src/store.js";
+import { safeSession } from "../src/tmux.js";
 import type { Participant, RoomEvent } from "../src/types.js";
 
 function participant(id: string, identifier: string, name = identifier): Participant {
@@ -42,11 +43,30 @@ describe("slugifyName", () => {
     expect(slugifyName(input)).toBe(expected);
   });
 
+  // Was /^[a-z0-9_-]+$/ (ASCII only), which is what made every Chinese name
+  // collapse to "agent". The property that matters is the second assertion:
+  // the mention parser can match the slug back.
   it("only produces characters the mention parser can match back", () => {
-    for (const name of ["Claude Code", "@Codex!", "dev.bot", "x y z", "Ünïcødé"]) {
+    for (const name of ["Claude Code", "@Codex!", "dev.bot", "x y z", "Ünïcødé", "小明", "克劳德 Code"]) {
       const slug = slugifyName(name);
-      expect(slug).toMatch(/^[a-z0-9_-]+$/);
+      expect(slug).toMatch(/^[\p{L}\p{N}_-]+$/u);
       expect(detectMentions(`@${slug} ping`, [participant("p_1", slug, name)])).toEqual(["p_1"]);
+    }
+  });
+});
+
+describe("tmux session names", () => {
+  it("gives agents with different non-ASCII names different tmux sessions", () => {
+    const a = safeSession(`agent_room_${slugifyName("克劳德")}`);
+    const b = safeSession(`agent_room_${slugifyName("扣得")}`);
+    expect(a).not.toBe(b);
+    expect(a).toMatch(/^[a-zA-Z0-9_.:%-]+$/);
+    expect(safeSession(`agent_room_${slugifyName("克劳德")}`)).toBe(a);
+  });
+
+  it("leaves ASCII session names and pane ids unchanged", () => {
+    for (const name of ["agent_room_cc", "agent_room_dev_trio", "%12", "dev:0.1"]) {
+      expect(safeSession(name)).toBe(name);
     }
   });
 });
@@ -100,10 +120,10 @@ describe("registration through the CLI's id scheme", () => {
     expect((await hub.snapshot("dev")).participants).toHaveLength(1);
   });
 
-  // 疑似 bug：slugifyName 丢掉所有非 ASCII 字符，「小明」「小红」都变成 "agent"，
+  // 曾经的 bug：slugifyName 丢掉所有非 ASCII 字符，「小明」「小红」都变成 "agent"，
   // 于是 stableId 一样、后注册的覆盖前一个；`run --name 克劳德` 和 `run --name 扣得`
   // 还会共用 tmux 会话名 agent_room_agent，第二个启动时把第一个 kill 掉。
-  it.fails("keeps two people with different Chinese names as two participants", async () => {
+  it("keeps two people with different Chinese names as two participants", async () => {
     await registerLikeCli("dev", "小明");
     await registerLikeCli("dev", "小红");
     const snapshot = await hub.snapshot("dev");
