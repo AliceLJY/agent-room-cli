@@ -118,6 +118,7 @@ export class RoomHub {
   }
 
   async registerParticipant(room: string, input: RegisterParticipantInput): Promise<Participant> {
+    if (input?.mode !== undefined) assertEngagementMode(input.mode);
     const state = await this.getRoom(room);
     return this.runMutation(state, async () => {
       const requestedIdentifier = slugifyName(input.identifier || input.name);
@@ -154,6 +155,7 @@ export class RoomHub {
   }
 
   async setMode(room: string, participantId: string, mode: EngagementMode): Promise<Participant | null> {
+    assertEngagementMode(mode);
     const state = await this.getRoom(room);
     return this.runMutation(state, async () => {
       const participant = state.participants.get(participantId);
@@ -428,8 +430,8 @@ async function handleRequest(hub: RoomHub, req: IncomingMessage, res: ServerResp
   }
 
   if (req.method === "PATCH" && parts[2] === "participants" && parts[3] && parts[4] === "mode") {
-    const body = await readJson<{ mode: EngagementMode }>(req);
-    const participant = await hub.setMode(room, parts[3], body.mode);
+    const body = await readJson<{ mode?: EngagementMode }>(req);
+    const participant = await hub.setMode(room, parts[3], body?.mode as EngagementMode);
     if (!participant) return sendJson(res, 404, { error: "participant not found" });
     return sendJson(res, 200, participant);
   }
@@ -510,6 +512,14 @@ function resolvePositiveInteger(
     throw new Error(`${name} must be a positive integer`);
   }
   return candidate;
+}
+
+const ENGAGEMENT_MODES: readonly EngagementMode[] = ["mentioned", "people", "agents", "everyone", "silent"];
+
+function assertEngagementMode(mode: unknown): asserts mode is EngagementMode {
+  if (!ENGAGEMENT_MODES.includes(mode as EngagementMode)) {
+    throw new HttpError(400, `mode must be one of ${ENGAGEMENT_MODES.join(", ")}`);
+  }
 }
 
 function assertSendMessageInput(input: unknown): asserts input is SendMessageInput {

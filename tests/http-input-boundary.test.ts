@@ -198,11 +198,15 @@ describe("PATCH /rooms/:room/participants/:id/mode", () => {
     expect(res.body.mode).toBe("silent");
   });
 
-  // 疑似 bug：mode 不做校验，任意字符串（或缺省）都会被写进参与者记录，/who 显示 mode=undefined。
-  it.fails("rejects a mode outside mentioned/people/agents/everyone/silent", async () => {
+  // 曾经的 bug：mode 不做校验，任意字符串（或缺省）都会被写进参与者记录，/who 显示 mode=undefined。
+  it("rejects a mode outside mentioned/people/agents/everyone/silent", async () => {
     await call("POST", "/rooms/dev/participants", { id: "p_bot", name: "bot", type: "agent", client: "claude" });
-    const res = await call("PATCH", "/rooms/dev/participants/p_bot/mode", { mode: "root" });
-    expect(res.status).toBe(400);
+    for (const body of [{ mode: "root" }, {}, { mode: null }, { mode: "Silent" }]) {
+      const res = await call("PATCH", "/rooms/dev/participants/p_bot/mode", body);
+      expect(res.status, JSON.stringify(body)).toBe(400);
+    }
+    const register = await call("POST", "/rooms/dev/participants", { id: "p_bot2", name: "bot2", type: "agent", mode: "root" });
+    expect(register.status).toBe(400);
     const snapshot = await hub.snapshot("dev");
     expect(snapshot.participants.find((p) => p.id === "p_bot")?.mode).toBe("mentioned");
   });
