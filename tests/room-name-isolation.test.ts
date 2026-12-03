@@ -210,9 +210,9 @@ describe("archive room-name to path mapping", () => {
     expect(written.map((file) => dirname(file))).toEqual([root, root]);
   });
 
-  // 疑似 bug：safeName("..") 原样返回 ".."，于是 archiveDir 解析成 <data>/archives/..，
+  // 曾经的 bug：safeName("..") 原样返回 ".."，于是 archiveDir 解析成 <data>/archives/..，
   // 也就是数据目录本身；归档文件跳出了 archives/，`agent-room list` 也列不到它。
-  it.fails("writes the archive for room \"..\" under <data>/archives", async () => {
+  it("writes the archive for room \"..\" under <data>/archives", async () => {
     const dataDir = await tempRoot();
     const file = await writeArchive(resolveArchivePath(dataDir, ".."), snapshot(".."));
     expect(dirname(dirname(file))).toBe(join(dataDir, "archives"));

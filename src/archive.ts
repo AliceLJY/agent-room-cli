@@ -1,6 +1,7 @@
 import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { dirname, extname, join } from "node:path";
+import { roomFileStem } from "./store.js";
 import type { RoomMessage, RoomSnapshot } from "./types.js";
 
 export interface ArchiveLocation {
@@ -25,7 +26,10 @@ export interface ArchiveEntry {
 }
 
 export function archiveDir(dataDir: string, room: string): string {
-  return join(dataDir, "archives", safeName(room));
+  // Same naming as the JSONL log: one directory per room name, never "." or
+  // "..". Archives written under the old names stay where they are and are
+  // still listed, since listArchives reads every directory under archives/.
+  return join(dataDir, "archives", roomFileStem(room));
 }
 
 export function resolveArchivePath(dataDir: string, room: string, now: Date = new Date()): ArchiveLocation {
