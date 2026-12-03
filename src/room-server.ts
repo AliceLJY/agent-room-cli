@@ -411,7 +411,12 @@ async function handleRequest(hub: RoomHub, req: IncomingMessage, res: ServerResp
     return sendJson(res, 404, { error: "not found" });
   }
 
-  const room = decodeURIComponent(parts[1]);
+  let room: string;
+  try {
+    room = decodeURIComponent(parts[1]);
+  } catch {
+    throw new HttpError(400, "room name is not valid percent-encoding");
+  }
 
   if (req.method === "GET" && parts.length === 2) {
     return sendJson(res, 200, await hub.snapshot(room));

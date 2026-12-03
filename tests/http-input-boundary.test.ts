@@ -90,11 +90,15 @@ describe("routing", () => {
     expect(same.body).toHaveLength(1);
   });
 
-  // 疑似 bug：房间名里有不完整的百分号编码时 decodeURIComponent 抛 URIError，
+  // 曾经的 bug：房间名里有不完整的百分号编码时 decodeURIComponent 抛 URIError，
   // 服务器回 500 并把内部报错原文带回去，应当是 400。
-  it.fails("rejects a malformed percent-encoded room name with 400, not 500", async () => {
+  it("rejects a malformed percent-encoded room name with 400, not 500", async () => {
     const res = await call("GET", "/rooms/%E0%A4%A/messages");
     expect(res.status).toBe(400);
+    expect(res.body.error).not.toContain("URI malformed");
+    const post = await call("POST", "/rooms/%ZZ/messages", { senderId: "p_x", senderType: "human", content: "hi" });
+    expect(post.status).toBe(400);
+    expect(readdirSync(dir)).toEqual([]);
   });
 });
 
