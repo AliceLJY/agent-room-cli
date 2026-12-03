@@ -38,6 +38,7 @@ vi.mock("../src/tmux.js", () => ({
   },
   tmuxSendCommand: () => undefined,
   tmuxSessionExists: () => state.sessionExists,
+  safeSession: (session: string) => session,
 }));
 
 import { runAgent } from "../src/launcher.js";

@@ -2,13 +2,13 @@
 // and are turned into file names for the JSONL log and the archive directory.
 // These tests cover what a hostile or merely unusual room name can do to the
 // files on disk.
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { archiveDir, listArchives, matchRoomFilter, resolveArchivePath, writeArchive } from "../src/archive.js";
 import { RoomHub } from "../src/room-server.js";
-import { JsonlRoomStore } from "../src/store.js";
+import { JsonlRoomStore, roomFileStem } from "../src/store.js";
 import type { RoomEvent, RoomSnapshot } from "../src/types.js";
 
 const tempDirs: string[] = [];
@@ -90,9 +90,9 @@ describe("JsonlRoomStore room-name to file mapping", () => {
     expect((await store.load("ops")).map((e) => e.id)).toEqual(["evt_2"]);
   });
 
-  // 疑似 bug：safeRoomName 把所有非 [a-zA-Z0-9._-] 的字符都换成 "_"，
+  // 曾经的 bug：safeRoomName 把所有非 [a-zA-Z0-9._-] 的字符都换成 "_"，
   // 所以「开发」和「测试」两个房间都写进 "_.jsonl"，重启后互相串消息。
-  it.fails("does not mix the logs of two different non-ASCII room names", async () => {
+  it("does not mix the logs of two different non-ASCII room names", async () => {
     const store = new JsonlRoomStore(await tempRoot());
     await store.append(messageEvent("开发", "1", "开发房间的消息"));
     await store.append(messageEvent("测试", "2", "测试房间的消息"));
@@ -103,7 +103,7 @@ describe("JsonlRoomStore room-name to file mapping", () => {
 
   // Same root cause, seen through the hub: after a restart, a room's snapshot
   // contains another room's messages.
-  it.fails("does not show room B's messages in room A after a restart when names only differ in punctuation", async () => {
+  it("does not show room B's messages in room A after a restart when names only differ in punctuation", async () => {
     const root = await tempRoot();
     const first = new RoomHub(new JsonlRoomStore(root));
     await first.sendMessage("team/a", { senderId: "p_x", senderType: "human", content: "secret plan for team/a" });
@@ -112,6 +112,75 @@ describe("JsonlRoomStore room-name to file mapping", () => {
     const restarted = new RoomHub(new JsonlRoomStore(root));
     const snapshot = await restarted.snapshot("team a");
     expect(snapshot.messages.map((m) => m.content)).toEqual(["hello from team a"]);
+  });
+});
+
+describe("room file names", () => {
+  const NAMES = ["开发", "测试", "dev开发", "dev测试", "Dev", "dev", "DEV", "team a", "team/a", "team_a", "team\\a", ".", "..", "", "x".repeat(300), "😀".repeat(50)];
+
+  it("gives every distinct room name its own file, also when compared case-insensitively", () => {
+    const stems = NAMES.map((name) => roomFileStem(name));
+    expect(new Set(stems.map((stem) => stem.toLowerCase())).size).toBe(NAMES.length);
+  });
+
+  it("maps the same room name to the same file every time", () => {
+    for (const name of NAMES) expect(roomFileStem(name)).toBe(roomFileStem(String(name)));
+  });
+
+  it("uses only safe characters, never a dot-only or hidden name, and stays short", () => {
+    for (const name of NAMES) {
+      const stem = roomFileStem(name);
+      expect(stem).toMatch(/^[a-z0-9][a-z0-9._-]*$/);
+      expect(stem.length).toBeLessThanOrEqual(64);
+    }
+  });
+
+  it("keeps a readable ASCII part of the name", () => {
+    expect(roomFileStem("Team A")).toMatch(/^team_a-[0-9a-f]{16}$/);
+    expect(roomFileStem("开发")).toMatch(/^room-[0-9a-f]{16}$/);
+  });
+
+  it.each([["Dev", "dev"], ["team a", "team/a"], ["dev开发", "dev测试"]])(
+    "keeps rooms %j and %j apart on disk and after a restart",
+    async (a, b) => {
+      const root = await tempRoot();
+      const store = new JsonlRoomStore(root);
+      await store.append(messageEvent(a, "1", `only in ${a}`));
+      await store.append(messageEvent(b, "2", `only in ${b}`));
+      expect(await readdir(root)).toHaveLength(2);
+      const reopened = new JsonlRoomStore(root);
+      expect((await reopened.load(a)).map((e) => e.id)).toEqual(["evt_1"]);
+      expect((await reopened.load(b)).map((e) => e.id)).toEqual(["evt_2"]);
+    },
+  );
+});
+
+describe("logs written under the old file-name scheme", () => {
+  it("still reads a room's own old lines from a shared legacy file, and none of the other rooms' lines", async () => {
+    const root = await tempRoot();
+    // Before the fix both rooms were written to "_.jsonl".
+    await writeFile(
+      join(root, "_.jsonl"),
+      [messageEvent("开发", "1", "old 开发"), messageEvent("测试", "2", "old 测试")].map((e) => JSON.stringify(e)).join("\n") + "\n",
+      "utf8",
+    );
+    const store = new JsonlRoomStore(root);
+    await store.append(messageEvent("开发", "3", "new 开发"));
+
+    expect((await store.load("开发")).map((e) => e.id)).toEqual(["evt_1", "evt_3"]);
+    expect((await store.load("测试")).map((e) => e.id)).toEqual(["evt_2"]);
+  });
+
+  it("leaves the legacy file untouched and writes new lines to the new file", async () => {
+    const root = await tempRoot();
+    const legacy = JSON.stringify(messageEvent("dev", "1", "old")) + "\n";
+    await writeFile(join(root, "dev.jsonl"), legacy, "utf8");
+    const store = new JsonlRoomStore(root);
+    await store.append(messageEvent("dev", "2", "new"));
+
+    expect(await readFile(join(root, "dev.jsonl"), "utf8")).toBe(legacy);
+    expect((await readdir(root)).sort()).toEqual([`${roomFileStem("dev")}.jsonl`, "dev.jsonl"].sort());
+    expect((await store.load("dev")).map((e) => e.id)).toEqual(["evt_1", "evt_2"]);
   });
 });
 
@@ -141,17 +210,17 @@ describe("archive room-name to path mapping", () => {
     expect(written.map((file) => dirname(file))).toEqual([root, root]);
   });
 
-  // 疑似 bug：safeName("..") 原样返回 ".."，于是 archiveDir 解析成 <data>/archives/..，
+  // 曾经的 bug：safeName("..") 原样返回 ".."，于是 archiveDir 解析成 <data>/archives/..，
   // 也就是数据目录本身；归档文件跳出了 archives/，`agent-room list` 也列不到它。
-  it.fails("writes the archive for room \"..\" under <data>/archives", async () => {
+  it("writes the archive for room \"..\" under <data>/archives", async () => {
     const dataDir = await tempRoot();
     const file = await writeArchive(resolveArchivePath(dataDir, ".."), snapshot(".."));
     expect(dirname(dirname(file))).toBe(join(dataDir, "archives"));
     expect((await listArchives(dataDir)).map((entry) => entry.file)).toEqual([file]);
   });
 
-  // 疑似 bug（与上面同根）：`agent-room list --room 开发` 会把「测试」房间的归档也列出来。
-  it.fails("does not list another non-ASCII room's archives when filtering by room", async () => {
+  // 曾经的 bug（与上面同根）：`agent-room list --room 开发` 会把「测试」房间的归档也列出来。
+  it("does not list another non-ASCII room's archives when filtering by room", async () => {
     const dataDir = await tempRoot();
     await writeArchive(resolveArchivePath(dataDir, "开发"), snapshot("开发"));
     await writeArchive(resolveArchivePath(dataDir, "测试"), snapshot("测试"));
@@ -159,5 +228,14 @@ describe("archive room-name to path mapping", () => {
     const entries = await listArchives(dataDir);
     const filtered = entries.filter((entry) => matchRoomFilter(entry, "开发"));
     expect(filtered.map((entry) => entry.room)).toEqual(["开发"]);
+  });
+
+  it("still lists and filters an archive written under the old directory name", async () => {
+    const dataDir = await tempRoot();
+    // Before the fix, rooms "开发" and "测试" both archived into archives/_/.
+    const oldFile = await writeArchive({ dataDir, room: "开发", file: join(dataDir, "archives", "_", "2026-01-01-000000.md") }, snapshot("开发"));
+    await writeArchive(resolveArchivePath(dataDir, "测试"), snapshot("测试"));
+    const entries = await listArchives(dataDir);
+    expect(entries.filter((entry) => matchRoomFilter(entry, "开发")).map((entry) => entry.file)).toEqual([oldFile]);
   });
 });

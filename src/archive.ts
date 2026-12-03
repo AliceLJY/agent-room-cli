@@ -1,6 +1,8 @@
 import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { dirname, extname, join } from "node:path";
+import { redactName } from "./redaction.js";
+import { roomFileStem } from "./store.js";
 import type { RoomMessage, RoomSnapshot } from "./types.js";
 
 export interface ArchiveLocation {
@@ -25,7 +27,10 @@ export interface ArchiveEntry {
 }
 
 export function archiveDir(dataDir: string, room: string): string {
-  return join(dataDir, "archives", safeName(room));
+  // Same naming as the JSONL log: one directory per room name, never "." or
+  // "..". Archives written under the old names stay where they are and are
+  // still listed, since listArchives reads every directory under archives/.
+  return join(dataDir, "archives", roomFileStem(room));
 }
 
 export function resolveArchivePath(dataDir: string, room: string, now: Date = new Date()): ArchiveLocation {
@@ -57,8 +62,21 @@ function shortId(): string {
   return randomBytes(3).toString("hex");
 }
 
-export function renderArchiveMarkdown(snapshot: RoomSnapshot, now: Date = new Date()): string {
-  const messages = snapshot.messages;
+export function renderArchiveMarkdown(input: RoomSnapshot, now: Date = new Date()): string {
+  // Names are normally redacted when they enter the room; do it again here
+  // for snapshots built from older logs or by other callers.
+  const snapshot: RoomSnapshot = {
+    room: redactName(input.room),
+    participants: input.participants.map((p) => ({ ...p, name: redactName(p.name), identifier: redactName(p.identifier) })),
+    messages: input.messages.map((m) => (m && typeof m === "object" ? { ...m, senderName: redactName(m.senderName) } : m)),
+  };
+  // A malformed message (e.g. one written by an older server without content)
+  // must not fail the whole room's archive; skip it and say so.
+  const messages = snapshot.messages.filter((m) => typeof m?.content === "string");
+  const skipped = snapshot.messages.length - messages.length;
+  if (skipped > 0) {
+    console.warn(`[agent-room] archive of room="${snapshot.room}" skipped ${skipped} message(s) without string content`);
+  }
   const first = messages[0]?.createdAt ?? now.toISOString();
   const last = messages[messages.length - 1]?.createdAt ?? now.toISOString();
 
@@ -164,8 +182,13 @@ async function readEntry(file: string, room: string, sizeBytes: number): Promise
 }
 
 export function matchRoomFilter(entry: ArchiveEntry, filter: string): boolean {
-  if (entry.room === filter) return true;
-  return safeName(entry.room) === safeName(filter);
+  // The frontmatter carries the exact room name (the parser trims values).
+  // Archives record the redacted room name, so compare against that too.
+  if (entry.room.trim() === filter.trim() || entry.room.trim() === redactName(filter).trim()) return true;
+  // Convenience kept from before: `--room my_room` finds "my room". Only when
+  // the filter is itself already in sanitized form and has a letter or digit;
+  // otherwise every all-Chinese room would match every other one ("_" === "_").
+  return safeName(filter) === filter && /[a-zA-Z0-9]/.test(filter) && safeName(entry.room) === filter;
 }
 
 function parseFrontmatter(raw: string): Record<string, string> {

@@ -54,6 +54,17 @@ cc> Updated recommendation...
 
 所有配置值都必须是正整数。启动 `agent-room` 前可用 `AGENT_ROOM_MAX_LOADED_ROOMS`、`AGENT_ROOM_MAX_MESSAGES_PER_ROOM`、`AGENT_ROOM_MAX_EVENTS_PER_ROOM` 和 `AGENT_ROOM_REQUEST_TIMEOUT_MS` 覆盖默认值。
 
+## 升级注意
+
+- **旧版本启动的 tmux 会话，升级后新版本不认识。** 名字里含非 ASCII 字符（比如中文的 agent 名或房间名）时，对应的 tmux 会话名变了。新版本既找不到、也不会自动关闭按旧规则命名的会话，里面的 agent 会继续跑。需要手动查看并关闭：
+
+```bash
+tmux ls
+tmux kill-session -t <旧会话名>
+```
+
+- **旧日志文件保留、只读。** 按旧文件名写下的日志原样留在数据目录里，重放时照样读出、并只归属到它自己的房间；新消息写到新文件名。
+
 ## 安装
 
 从本地 checkout 克隆并编译安装（`npm install -g github:...` 在全局准备 git 依赖时不会安装 `tsc` 等 devDependencies，会导致编译失败）：
@@ -122,6 +133,8 @@ tmux attach -t agent_room_dev_trio
 | `agents` | agent 消息会触发；人类消息缓冲 |
 | `everyone` | 每条非自己消息都会触发 |
 | `silent` | 从不触发，只缓冲上下文 |
+
+@ 的写法：英文句柄后面可以直接接中文（`@cc帮我看下` 会唤醒 `cc`）。以中文等非 ASCII 字符开头的句柄（比如中文名）后面要留空格或标点：`@小明 帮我`、`@小明，帮我` 能唤醒小明，`@小明帮我` 不行（中文没有词边界，分不出名字在哪结束）。
 
 一个人加 Claude Code 和 Codex 的房间，默认的 `mentioned` 就合适：
 
@@ -195,7 +208,9 @@ agent 会自己 Read 那份 markdown。relay 不会主动把旧上下文塞进�
 
 ## 写入时的密钥剔除
 
-每一条进入房间的消息在落到 JSONL transcript、推上 SSE 流、进入 `catch_up` buffer 之前，都会先过一层保守的 pattern 匹配。目前覆盖 PEM block、JWT、常见 API key（OpenAI / Anthropic / GitHub / AWS / Google / Slack）、bearer token，以及整行 `Authorization:` header。命中的部分会替换成 `[REDACTED:<type>]`，服务端会 warn 一行命中摘要。
+每一条进入房间的消息在落到 JSONL transcript、推上 SSE 流、进入 `catch_up` buffer 之前，都会先过一层保守的 pattern 匹配。目前覆盖 PEM block（包括只贴了 BEGIN、没有 END 的私钥）、JWT、常见 API key 和令牌（OpenAI / Anthropic / GitHub 含 `github_pat_` / GitLab `glpat-` / AWS / Google / Slack 含 `xapp-` / Stripe `sk_live_` 与 `rk_live_` / npm / Hugging Face / Telegram 机器人令牌）、任意大小写的 bearer token、出现在任何位置的 `Authorization:` 与 `X-Api-Key:` header（curl 命令、引用、JSON 里都算）、URL 里的凭据（`user:pass@`、`?token=`、`?api_key=`、`?sig=`/`?signature=`）、小写的 `api_key=`/`apikey=` 表单字段、Slack 的 webhook 地址（`hooks.slack.com/services/…`）、`curl -u 用户:密码`，以及 `FOO_TOKEN=…`、`OPENAI_API_KEY=…` 这类变量名明确指向凭据的环境变量赋值（单独以 `_KEY` 结尾的如 `SORT_KEY`、以及 `PWD` 不算；值是路径、纯数字或少于 8 个字符时也不遮）。参与者名、发送者名和房间名在落盘和发给客户端之前也过同一层脱敏。命中的部分会替换成 `[REDACTED:<type>]`，服务端会 warn 一行命中摘要。
+
+有意不遮的两种：不跟在 `Authorization:` 后面的 `Basic <base64>`（太容易和普通文本混淆），以及 Stripe 的测试密钥 `sk_test_…`（只能访问测试数据）。
 
 这一层对应 design-principles §3a 的写入侧防线——secret 一旦进入 transcript，在归档 / catch_up 里也可能被读出来，撤回成本极高，所以过滤必须在第一次写入之前发生。pattern 集合刻意保守，要扩也优先新增 pattern + 测试，而不是加熵启发；即使没有出现脱敏警告，也要把 transcript 当敏感内容看待。
 

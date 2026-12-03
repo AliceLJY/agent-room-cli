@@ -12,10 +12,11 @@ import { RoomHub, startRoomServer } from "../src/room-server.js";
 import { JsonlRoomStore } from "../src/store.js";
 
 // Fake but correctly shaped credentials (never real).
-const OPENAI = "sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
-const GITHUB = "ghp_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
-const AWS = "AKIAABCDEFGHIJKLMNOP";
-const BEARER = "Bearer abcdefghijklmnopqrstuvwxyz012345";
+// Written as concatenations so no complete token-shaped string sits in the repo.
+const OPENAI = "sk-proj-" + "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
+const GITHUB = "ghp_" + "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
+const AWS = "AKIA" + "ABCDEFGHIJKLMNOP";
+const BEARER = "Bearer " + "abcdefghijklmnopqrstuvwxyz012345";
 
 let dir: string;
 let hub: RoomHub;
@@ -134,21 +135,66 @@ describe("redactSecrets edge cases", () => {
     expect(content).not.toContain("AbCdEfGh");
   });
 
-  // 疑似 bug：README 说会脱敏 GitHub 令牌，但 GitHub 细粒度令牌 github_pat_… 没有对应规则，原样落盘。
-  it.fails("redacts a GitHub fine-grained personal access token (github_pat_)", () => {
-    const pat = "github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWX";
+  // 曾经的 bug：README 说会脱敏 GitHub 令牌，但 GitHub 细粒度令牌 github_pat_… 没有对应规则，原样落盘。
+  it("redacts a GitHub fine-grained personal access token (github_pat_)", () => {
+    const pat = "github_" + "pat_11ABCDEFG0123456789_" + "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWX";
     expect(redactSecrets(`token ${pat} done`).content).not.toContain(pat);
   });
 
-  // 疑似 bug：auth-header 规则要求 Authorization 在行首，贴 curl 命令时
+  // 曾经的 bug：auth-header 规则要求 Authorization 在行首，贴 curl 命令时
   // `-H "Authorization: Basic <base64 用户名:密码>"` 不在行首，Basic 又没有单独规则，密码原样落盘。
-  it.fails("redacts Basic credentials inside a curl -H Authorization header", () => {
+  it("redacts Basic credentials inside a curl -H Authorization header", () => {
     const basic = "dXNlcjpzdXBlcnNlY3JldHBhc3N3b3Jk"; // user:supersecretpassword
     expect(redactSecrets(`curl -H "Authorization: Basic ${basic}" https://x`).content).not.toContain(basic);
   });
 
-  it.fails("redacts an Authorization header quoted in a markdown reply (> Authorization: …)", () => {
+  it("redacts an Authorization header quoted in a markdown reply (> Authorization: …)", () => {
     const basic = "dXNlcjpzdXBlcnNlY3JldHBhc3N3b3Jk";
     expect(redactSecrets(`> Authorization: Basic ${basic}`).content).not.toContain(basic);
+  });
+});
+
+describe("names pass the redactor before they are stored or sent", () => {
+  const TOKEN = "ghp_" + "N".repeat(36);
+
+  function everythingOnDisk(): string {
+    const names = readdirSync(dir);
+    return names.join("\n") + "\n" + names.map((f) => readFileSync(join(dir, f), "utf8")).join("\n");
+  }
+
+  it("redacts a participant name and a sender name", async () => {
+    const participant = await hub.registerParticipant("dev", { name: `bot ${TOKEN}`, type: "agent", client: "claude" });
+    expect(participant.name).toBe("bot [REDACTED:github-token]");
+    expect(participant.identifier).not.toContain(TOKEN.toLowerCase());
+
+    const message = await hub.sendMessage("dev", { senderId: "p_h", senderName: `me ${TOKEN}`, senderType: "human", content: "hello" });
+    expect(message.senderName).toBe("me [REDACTED:github-token]");
+
+    const snapshot = await hub.snapshot("dev");
+    const archive = renderArchiveMarkdown(snapshot);
+    for (const text of [everythingOnDisk(), JSON.stringify(snapshot), archive]) {
+      expect(text).not.toContain(TOKEN);
+      expect(text.toLowerCase()).not.toContain(TOKEN.toLowerCase());
+    }
+  });
+
+  it("redacts a room name in file names, log lines and output, and still reloads the room", async () => {
+    const room = `team ${TOKEN}`;
+    await hub.sendMessage(room, { senderId: "p_h", senderType: "human", content: "in the secret-named room" });
+    const snapshot = await hub.snapshot(room);
+    expect(snapshot.room).toBe("team [REDACTED:github-token]");
+    expect(snapshot.messages[0].room).toBe("team [REDACTED:github-token]");
+    expect(everythingOnDisk().toLowerCase()).not.toContain(TOKEN.toLowerCase());
+    expect(renderArchiveMarkdown(snapshot)).not.toContain(TOKEN);
+    expect(warnings.join("\n")).not.toContain(TOKEN);
+
+    const restarted = new RoomHub(new JsonlRoomStore(dir));
+    expect((await restarted.snapshot(room)).messages.map((m) => m.content)).toEqual(["in the secret-named room"]);
+  });
+
+  it("leaves ordinary names unchanged", async () => {
+    const participant = await hub.registerParticipant("开发 room", { name: "Claude Code", type: "agent", client: "claude" });
+    expect(participant.name).toBe("Claude Code");
+    expect(participant.room).toBe("开发 room");
   });
 });

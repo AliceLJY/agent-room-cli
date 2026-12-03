@@ -15,6 +15,7 @@ import {
   tmuxKillSession,
   tmuxSendCommand,
   tmuxSessionExists,
+  safeSession,
 } from "./tmux.js";
 
 export interface AgentTargetRuntimeOptions {
@@ -59,13 +60,13 @@ export async function runAgent(options: AgentRuntimeOptions): Promise<void> {
 
     console.log(`Launching @${options.identifier} (${options.client}) into room ${options.room}.`);
     console.log("The room host prints '[room] @… connected' once the agent can actually hear it; /who shows connection state.");
-    console.log(`tmux session: ${session}`);
+    console.log(`tmux session: ${safeSession(session)}`);
     console.log(`mode: ${options.mode}`);
 
     if (options.attach) {
       await tmuxAttach(session);
     } else {
-      console.log(`Attach manually with: tmux attach -t ${session}`);
+      console.log(`Attach manually with: tmux attach -t ${safeSession(session)}`);
       await waitForSignal();
     }
   } finally {

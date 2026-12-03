@@ -151,11 +151,19 @@ export class RoomClient {
         signal: controller.signal,
       });
       const text = await res.text();
-      const json = text ? JSON.parse(text) : null;
       if (!res.ok) {
-        throw new Error(json?.error || `${method} ${path || "/"} failed: ${res.status}`);
+        // Check the status before parsing: a proxy or another program on the
+        // port often answers with HTML, and "Unexpected token '<'" hides the 502.
+        let serverError: unknown;
+        try {
+          serverError = text ? (JSON.parse(text) as { error?: unknown })?.error : undefined;
+        } catch {
+          serverError = undefined;
+        }
+        const fallback = `${method} ${path || "/"} failed: ${res.status}`;
+        throw new Error(typeof serverError === "string" && serverError ? serverError : fallback);
       }
-      return json as T;
+      return (text ? JSON.parse(text) : null) as T;
     } catch (error) {
       if (timedOut) {
         const mutationWarning = method === "GET"

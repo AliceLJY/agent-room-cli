@@ -12,7 +12,7 @@ import type {
 } from "./types.js";
 import { JsonlRoomStore } from "./store.js";
 import { newId, slugifyName, stableId } from "./ids.js";
-import { redactSecrets } from "./redaction.js";
+import { redactName, redactSecrets } from "./redaction.js";
 
 interface RoomState {
   participants: Map<string, Participant>;
@@ -118,19 +118,24 @@ export class RoomHub {
   }
 
   async registerParticipant(room: string, input: RegisterParticipantInput): Promise<Participant> {
+    if (input?.mode !== undefined) assertEngagementMode(input.mode);
     const state = await this.getRoom(room);
     return this.runMutation(state, async () => {
-      const requestedIdentifier = slugifyName(input.identifier || input.name);
+      // Names are shown to every client and written to the log, so a secret
+      // pasted as a name is redacted before anything is derived from it.
+      const name = redactName(input.name);
+      const inputIdentifier = redactName(input.identifier);
+      const requestedIdentifier = slugifyName(inputIdentifier || name);
       const id = input.id || stableId(`${room}:${requestedIdentifier}`, "p");
       const now = new Date().toISOString();
       const existing = state.participants.get(id);
-      const identifier = slugifyName(input.identifier || existing?.identifier || input.name);
+      const identifier = slugifyName(inputIdentifier || existing?.identifier || name);
       // Re-registration (e.g. the agent's MCP server confirming readiness) must
       // merge with the existing record, not reset mode/client back to defaults.
       const participant: Participant = {
         id,
-        room,
-        name: input.name,
+        room: redactName(room),
+        name,
         identifier,
         type: input.type || existing?.type || "human",
         client: input.client || existing?.client || (input.type === "agent" ? "unknown" : "human"),
@@ -143,17 +148,18 @@ export class RoomHub {
 
       const event: RoomEvent = {
         id: newId("evt"),
-        room,
+        room: redactName(room),
         type: "participant_joined",
         participant,
         createdAt: now,
       };
-      await this.recordEvent(state, event);
+      await this.recordEvent(state, event, room);
       return participant;
     });
   }
 
   async setMode(room: string, participantId: string, mode: EngagementMode): Promise<Participant | null> {
+    assertEngagementMode(mode);
     const state = await this.getRoom(room);
     return this.runMutation(state, async () => {
       const participant = state.participants.get(participantId);
@@ -180,17 +186,18 @@ export class RoomHub {
       };
       const event: RoomEvent = {
         id: newId("evt"),
-        room,
+        room: redactName(room),
         type: "participant_left",
         participant,
         createdAt: participant.lastSeenAt,
       };
-      await this.recordEvent(state, event);
+      await this.recordEvent(state, event, room);
       return true;
     });
   }
 
   async sendMessage(room: string, input: SendMessageInput): Promise<RoomMessage> {
+    assertSendMessageInput(input);
     const state = await this.getRoom(room);
     return this.runMutation(state, async () => {
       const sender = state.participants.get(input.senderId);
@@ -203,15 +210,15 @@ export class RoomHub {
       if (hits.length > 0) {
         const summary = hits.map((h) => h.type).join(", ");
         console.warn(
-          `[agent-room] redacted ${hits.length} secret-like token(s) from message in room="${room}" types=[${summary}]`,
+          `[agent-room] redacted ${hits.length} secret-like token(s) from message in room="${redactName(room)}" types=[${summary}]`,
         );
       }
 
       const message: RoomMessage = {
         id: newId("msg"),
-        room,
+        room: redactName(room),
         senderId: input.senderId,
-        senderName: input.senderName || sender?.name || input.senderId,
+        senderName: redactName(input.senderName || sender?.name || input.senderId),
         senderType: input.senderType || sender?.type || "human",
         content: redactedContent,
         mentions: detectMentions(redactedContent, [...state.participants.values()]),
@@ -219,12 +226,12 @@ export class RoomHub {
       };
       const event: RoomEvent = {
         id: newId("evt"),
-        room,
+        room: redactName(room),
         type: "message",
         message,
         createdAt: now,
       };
-      await this.recordEvent(state, event);
+      await this.recordEvent(state, event, room);
       if (sender) state.participants.set(sender.id, { ...sender, lastSeenAt: now });
       return message;
     });
@@ -233,7 +240,7 @@ export class RoomHub {
   async snapshot(room: string): Promise<RoomSnapshot> {
     const state = await this.getRoom(room);
     return {
-      room,
+      room: redactName(room),
       participants: [...state.participants.values()],
       messages: state.messages.values(),
     };
@@ -333,8 +340,8 @@ export class RoomHub {
     return state;
   }
 
-  private async recordEvent(state: RoomState, event: RoomEvent): Promise<void> {
-    await this.store.append(event);
+  private async recordEvent(state: RoomState, event: RoomEvent, room: string): Promise<void> {
+    await this.store.append(event, room);
     applyEvent(state, event);
     state.events.append(event);
     const payload = `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
@@ -410,7 +417,12 @@ async function handleRequest(hub: RoomHub, req: IncomingMessage, res: ServerResp
     return sendJson(res, 404, { error: "not found" });
   }
 
-  const room = decodeURIComponent(parts[1]);
+  let room: string;
+  try {
+    room = decodeURIComponent(parts[1]);
+  } catch {
+    throw new HttpError(400, "room name is not valid percent-encoding");
+  }
 
   if (req.method === "GET" && parts.length === 2) {
     return sendJson(res, 200, await hub.snapshot(room));
@@ -422,8 +434,8 @@ async function handleRequest(hub: RoomHub, req: IncomingMessage, res: ServerResp
   }
 
   if (req.method === "PATCH" && parts[2] === "participants" && parts[3] && parts[4] === "mode") {
-    const body = await readJson<{ mode: EngagementMode }>(req);
-    const participant = await hub.setMode(room, parts[3], body.mode);
+    const body = await readJson<{ mode?: EngagementMode }>(req);
+    const participant = await hub.setMode(room, parts[3], body?.mode as EngagementMode);
     if (!participant) return sendJson(res, 404, { error: "participant not found" });
     return sendJson(res, 200, participant);
   }
@@ -506,24 +518,56 @@ function resolvePositiveInteger(
   return candidate;
 }
 
+const ENGAGEMENT_MODES: readonly EngagementMode[] = ["mentioned", "people", "agents", "everyone", "silent"];
+
+function assertEngagementMode(mode: unknown): asserts mode is EngagementMode {
+  if (!ENGAGEMENT_MODES.includes(mode as EngagementMode)) {
+    throw new HttpError(400, `mode must be one of ${ENGAGEMENT_MODES.join(", ")}`);
+  }
+}
+
+function assertSendMessageInput(input: unknown): asserts input is SendMessageInput {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new HttpError(400, "message body must be a JSON object");
+  }
+  if (typeof (input as { content?: unknown }).content !== "string") {
+    throw new HttpError(400, "content must be a string");
+  }
+}
+
 export function detectMentions(content: string, participants: Participant[]): string[] {
   const mentions = new Set<string>();
-  const pattern = /@([a-zA-Z0-9_-]+)/g;
+  // Handles may be in any script ("@小明"), so match Unicode letters/digits.
+  // An "@" right after an ASCII word character is an e-mail address
+  // (alice@cc.dev), not a mention; "谢谢@小明" still is one.
+  const pattern = /(?<![A-Za-z0-9._%+-])@([\p{L}\p{N}_-]+)/gu;
   let match: RegExpExecArray | null;
-  while ((match = pattern.exec(content)) !== null) {
-    const token = match[1].toLowerCase();
+  const matchToken = (token: string): boolean => {
     if (token === "all") {
       mentions.add("@all");
-      continue;
+      return true;
     }
+    let found = false;
     for (const participant of participants) {
       if (
         participant.identifier.toLowerCase() === token ||
         participant.name.toLowerCase() === token
       ) {
         mentions.add(participant.id);
+        found = true;
       }
     }
+    return found;
+  };
+  while ((match = pattern.exec(content)) !== null) {
+    const token = match[1].toLowerCase();
+    if (matchToken(token)) continue;
+    // Chinese has no word boundary, so "@cc帮我看下" reads as the handle
+    // "cc帮我看下". A handle that starts with ASCII falls back to its leading
+    // ASCII run ("cc"), as before non-ASCII handles existed. Handles that
+    // start with a non-ASCII character still need a space or punctuation.
+    const ascii = /^[a-z0-9_-]+/.exec(token)?.[0];
+    if (ascii && ascii !== token) matchToken(ascii);
   }
   return [...mentions];
 }

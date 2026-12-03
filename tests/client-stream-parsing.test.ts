@@ -193,13 +193,15 @@ describe("RoomClient.stream SSE parsing", () => {
     );
   });
 
-  // 疑似 bug：非 2xx 且响应体不是 JSON（代理或端口被别的程序占用时常见）时，
+  // 曾经的 bug：非 2xx 且响应体不是 JSON（代理或端口被别的程序占用时常见）时，
   // request() 先 JSON.parse 再判断状态码，用户看到的是 "Unexpected token '<'" 这种 SyntaxError，
   // 而不是 "GET /messages failed: 502"。
-  it.fails("reports the HTTP status when an error response is not JSON", async () => {
+  it("reports the HTTP status when an error response is not JSON", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response("<html><body>502 Bad Gateway</body></html>", { status: 502 }),
+      new Response("<html><body>Bad Gateway</body></html>", { status: 502 }),
     );
-    await expect(new RoomClient("http://127.0.0.1:1", "dev").messages(5)).rejects.toThrow("502");
+    await expect(new RoomClient("http://127.0.0.1:1", "dev").messages(5)).rejects.toThrow(
+      "GET /messages?limit=5 failed: 502",
+    );
   });
 });

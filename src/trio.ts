@@ -14,6 +14,7 @@ import {
   tmuxSessionExists,
   tmuxSetOption,
   tmuxSplitPane,
+  safeSession,
 } from "./tmux.js";
 import type { EngagementMode } from "./types.js";
 
@@ -47,8 +48,8 @@ export async function runTrio(options: TrioOptions): Promise<void> {
   const session = options.session || `agent_room_${slugifyName(options.room)}_trio`;
   if (tmuxSessionExists(session)) {
     if (!options.fresh) {
-      console.log(`tmux session already exists: ${session}`);
-      console.log(`Attach with: tmux attach -t ${session}`);
+      console.log(`tmux session already exists: ${safeSession(session)}`);
+      console.log(`Attach with: tmux attach -t ${safeSession(session)}`);
       console.log(`Recreate it with: agent-room trio --room ${options.room} --fresh`);
       return;
     }
@@ -94,7 +95,7 @@ export async function runTrio(options: TrioOptions): Promise<void> {
     }));
 
     console.log(`agent-room trio is starting: ${serverUrl}`);
-    console.log(`tmux session: ${session}`);
+    console.log(`tmux session: ${safeSession(session)}`);
     console.log("Use @cc, @codex, or @all from the left pane.");
     console.log("Agents are still launching — the left pane prints '[room] @… connected' when each one can actually hear you. /who shows connection state.");
     console.log("Switch panes with mouse click, Ctrl-b + arrow keys, or Ctrl-b q then pane number.");
@@ -102,7 +103,7 @@ export async function runTrio(options: TrioOptions): Promise<void> {
     if (options.attach) {
       await tmuxAttach(session);
     } else {
-      console.log(`Attach manually with: tmux attach -t ${session}`);
+      console.log(`Attach manually with: tmux attach -t ${safeSession(session)}`);
       await waitForSignal();
     }
   } finally {

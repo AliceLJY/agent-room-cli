@@ -56,6 +56,17 @@ The server bounds its long-lived in-memory state while leaving the append-only J
 
 All values must be positive integers. Override the defaults with `AGENT_ROOM_MAX_LOADED_ROOMS`, `AGENT_ROOM_MAX_MESSAGES_PER_ROOM`, `AGENT_ROOM_MAX_EVENTS_PER_ROOM`, and `AGENT_ROOM_REQUEST_TIMEOUT_MS` before starting `agent-room`.
 
+## Upgrade Notes
+
+- **tmux sessions started by an older version are not recognized after upgrading.** Names that contain non-ASCII characters (for example a Chinese agent name or room name) now map to different tmux session names. The new version neither finds nor closes sessions named under the old rules, and the agents inside them keep running. List and close them by hand:
+
+```bash
+tmux ls
+tmux kill-session -t <old-session-name>
+```
+
+- **Old log files are kept and only read.** Logs written under the old file names stay in the data directory unchanged; their messages are still replayed for the room they belong to, and new messages go to the new file names.
+
 ## Install
 
 From a local checkout (clone and build — `npm install -g github:...` does not install devDependencies like `tsc` during global git-dep preparation):
@@ -124,6 +135,8 @@ Default mode is `mentioned`.
 | `agents` | Trigger on agent messages; buffer human messages |
 | `everyone` | Trigger on every non-self message |
 | `silent` | Never trigger; only buffer context |
+
+Mention handles: an ASCII handle may be followed directly by Chinese text (`@cc帮我看下` mentions `cc`). A handle that starts with a non-ASCII character, such as a Chinese name, needs a space or punctuation after it: `@小明 帮我` or `@小明，帮我` mention 小明, `@小明帮我` does not (Chinese has no word boundary to tell where the name ends).
 
 For a room with one human plus Claude Code and Codex, the default fits:
 
@@ -197,7 +210,9 @@ The agents read the archive on demand. The relay never force-injects past contex
 
 ## Secret Redaction on Write
 
-Every message sent through the room passes a conservative pattern-based redactor before it reaches the JSONL transcript, the SSE stream, or any `catch_up` buffer. The redactor targets PEM blocks, JWTs, common API keys (OpenAI, Anthropic, GitHub, AWS, Google, Slack), bearer tokens, and full `Authorization:` header lines. Matches are replaced with `[REDACTED:<type>]` and the server logs a short summary.
+Every message sent through the room passes a conservative pattern-based redactor before it reaches the JSONL transcript, the SSE stream, or any `catch_up` buffer. The redactor targets PEM blocks (including a private key pasted without its END line), JWTs, common API keys and tokens (OpenAI, Anthropic, GitHub including `github_pat_`, GitLab `glpat-`, AWS, Google, Slack including `xapp-`, Stripe `sk_live_`/`rk_live_`, npm, Hugging Face, Telegram bot tokens), bearer tokens in any case, `Authorization:` and `X-Api-Key:` headers wherever they appear (curl commands, quotes, JSON), credentials in URLs (`user:pass@`, `?token=`, `?api_key=`, `?sig=`/`?signature=`), lower-case `api_key=`/`apikey=` form fields, Slack incoming webhook URLs (`hooks.slack.com/services/…`), `curl -u user:pass`, and environment assignments whose name marks a credential, such as `FOO_TOKEN=…` or `OPENAI_API_KEY=…` (a bare `*_KEY` such as `SORT_KEY`, or `PWD`, is left alone, as are values that are paths, numbers, or shorter than 8 characters). Participant names, sender names, and room names pass the same redactor before they are written or sent to clients. Matches are replaced with `[REDACTED:<type>]` and the server logs a short summary.
+
+Not redacted on purpose: `Basic <base64>` that does not follow an `Authorization:` header (too close to ordinary text), and Stripe test keys (`sk_test_…`), which only reach test-mode data.
 
 This is the write-side guard promised by design-principles §3a — once secrets enter a persistent transcript they are reachable in multiple places and effectively unrecoverable, so filtering happens before the first write. The pattern set is intentionally narrow; extend it with new tests rather than entropy heuristics. Treat the transcript as sensitive even when no redaction warning appeared.
 
