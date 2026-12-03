@@ -519,7 +519,9 @@ function assertSendMessageInput(input: unknown): asserts input is SendMessageInp
 export function detectMentions(content: string, participants: Participant[]): string[] {
   const mentions = new Set<string>();
   // Handles may be in any script ("@小明"), so match Unicode letters/digits.
-  const pattern = /@([\p{L}\p{N}_-]+)/gu;
+  // An "@" right after an ASCII word character is an e-mail address
+  // (alice@cc.dev), not a mention; "谢谢@小明" still is one.
+  const pattern = /(?<![A-Za-z0-9._%+-])@([\p{L}\p{N}_-]+)/gu;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(content)) !== null) {
     const token = match[1].toLowerCase();

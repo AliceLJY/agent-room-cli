@@ -165,9 +165,12 @@ describe("detectMentions", () => {
     expect(detectMentions("@nobody hi", [cc, codex])).toEqual([]);
   });
 
-  // 疑似 bug：邮箱地址里的 "@cc.dev" 被当成 @cc，名为 cc 的 agent 会被唤醒。
-  it.fails("does not treat the domain of an e-mail address as a mention", () => {
+  // 曾经的 bug：邮箱地址里的 "@cc.dev" 被当成 @cc，名为 cc 的 agent 会被唤醒。
+  it("does not treat the domain of an e-mail address as a mention", () => {
     expect(detectMentions("send it to alice@cc.dev please", [cc])).toEqual([]);
+    expect(detectMentions("mail a.b+tag@codex.io", [codex])).toEqual([]);
+    // still a mention at the start, after a space, a bracket or CJK text
+    expect(detectMentions("@cc ok (@codex) 请@cc", [cc, codex]).sort()).toEqual(["p_cc", "p_codex"]);
   });
 });
 
