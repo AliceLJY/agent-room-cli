@@ -219,8 +219,8 @@ describe("archive room-name to path mapping", () => {
     expect((await listArchives(dataDir)).map((entry) => entry.file)).toEqual([file]);
   });
 
-  // 疑似 bug（与上面同根）：`agent-room list --room 开发` 会把「测试」房间的归档也列出来。
-  it.fails("does not list another non-ASCII room's archives when filtering by room", async () => {
+  // 曾经的 bug（与上面同根）：`agent-room list --room 开发` 会把「测试」房间的归档也列出来。
+  it("does not list another non-ASCII room's archives when filtering by room", async () => {
     const dataDir = await tempRoot();
     await writeArchive(resolveArchivePath(dataDir, "开发"), snapshot("开发"));
     await writeArchive(resolveArchivePath(dataDir, "测试"), snapshot("测试"));
@@ -228,5 +228,14 @@ describe("archive room-name to path mapping", () => {
     const entries = await listArchives(dataDir);
     const filtered = entries.filter((entry) => matchRoomFilter(entry, "开发"));
     expect(filtered.map((entry) => entry.room)).toEqual(["开发"]);
+  });
+
+  it("still lists and filters an archive written under the old directory name", async () => {
+    const dataDir = await tempRoot();
+    // Before the fix, rooms "开发" and "测试" both archived into archives/_/.
+    const oldFile = await writeArchive({ dataDir, room: "开发", file: join(dataDir, "archives", "_", "2026-01-01-000000.md") }, snapshot("开发"));
+    await writeArchive(resolveArchivePath(dataDir, "测试"), snapshot("测试"));
+    const entries = await listArchives(dataDir);
+    expect(entries.filter((entry) => matchRoomFilter(entry, "开发")).map((entry) => entry.file)).toEqual([oldFile]);
   });
 });

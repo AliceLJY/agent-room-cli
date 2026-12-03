@@ -174,8 +174,12 @@ async function readEntry(file: string, room: string, sizeBytes: number): Promise
 }
 
 export function matchRoomFilter(entry: ArchiveEntry, filter: string): boolean {
-  if (entry.room === filter) return true;
-  return safeName(entry.room) === safeName(filter);
+  // The frontmatter carries the exact room name (the parser trims values).
+  if (entry.room.trim() === filter.trim()) return true;
+  // Convenience kept from before: `--room my_room` finds "my room". Only when
+  // the filter is itself already in sanitized form and has a letter or digit;
+  // otherwise every all-Chinese room would match every other one ("_" === "_").
+  return safeName(filter) === filter && /[a-zA-Z0-9]/.test(filter) && safeName(entry.room) === filter;
 }
 
 function parseFrontmatter(raw: string): Record<string, string> {
