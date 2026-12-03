@@ -195,7 +195,7 @@ agent 会自己 Read 那份 markdown。relay 不会主动把旧上下文塞进�
 
 ## 写入时的密钥剔除
 
-每一条进入房间的消息在落到 JSONL transcript、推上 SSE 流、进入 `catch_up` buffer 之前，都会先过一层保守的 pattern 匹配。目前覆盖 PEM block、JWT、常见 API key（OpenAI / Anthropic / GitHub / AWS / Google / Slack）、bearer token，以及整行 `Authorization:` header。命中的部分会替换成 `[REDACTED:<type>]`，服务端会 warn 一行命中摘要。
+每一条进入房间的消息在落到 JSONL transcript、推上 SSE 流、进入 `catch_up` buffer 之前，都会先过一层保守的 pattern 匹配。目前覆盖 PEM block（包括只贴了 BEGIN、没有 END 的私钥）、JWT、常见 API key 和令牌（OpenAI / Anthropic / GitHub 含 `github_pat_` / GitLab `glpat-` / AWS / Google / Slack 含 `xapp-` / Stripe `sk_live_` 与 `rk_live_` / npm / Hugging Face / Telegram 机器人令牌）、任意大小写的 bearer token、出现在任何位置的 `Authorization:` 与 `X-Api-Key:` header（curl 命令、引用、JSON 里都算）、URL 里的凭据（`user:pass@`、`?token=`、`?api_key=`）、`curl -u 用户:密码`，以及 `FOO_TOKEN=…` 这类名字表明是密钥的环境变量赋值。命中的部分会替换成 `[REDACTED:<type>]`，服务端会 warn 一行命中摘要。
 
 这一层对应 design-principles §3a 的写入侧防线——secret 一旦进入 transcript，在归档 / catch_up 里也可能被读出来，撤回成本极高，所以过滤必须在第一次写入之前发生。pattern 集合刻意保守，要扩也优先新增 pattern + 测试，而不是加熵启发；即使没有出现脱敏警告，也要把 transcript 当敏感内容看待。
 

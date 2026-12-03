@@ -92,6 +92,62 @@ const PATTERNS: PatternDef[] = [
     type: "auth-header",
     re: /(?<![A-Za-z0-9_-])Authorization["']?[ \t]*:[ \t]*["']?(?:[A-Za-z][A-Za-z0-9_-]*[ \t]+[A-Za-z0-9._~+/=-]{8,}|[A-Za-z0-9._~+/=-]{16,})/gi,
   },
+  {
+    type: "github-token",
+    // GitLab personal access token.
+    re: /\bglpat-[A-Za-z0-9_-]{20,}/g,
+  },
+  {
+    type: "stripe-key",
+    // Live secret and restricted keys (publishable pk_ keys are public).
+    re: /\b[sr]k_live_[A-Za-z0-9]{16,}/g,
+  },
+  {
+    type: "slack-token",
+    // Slack app-level token.
+    re: /\bxapp-[A-Za-z0-9-]{20,}/g,
+  },
+  {
+    type: "npm-token",
+    re: /\bnpm_[A-Za-z0-9]{36}(?![A-Za-z0-9])/g,
+  },
+  {
+    type: "huggingface-token",
+    re: /\bhf_[A-Za-z0-9]{30,}(?![A-Za-z0-9])/g,
+  },
+  {
+    type: "telegram-bot-token",
+    // <bot id>:<35-char secret>
+    re: /(?<![A-Za-z0-9_:])\d{6,12}:[A-Za-z0-9_-]{33,37}(?![A-Za-z0-9_-])/g,
+  },
+  {
+    type: "api-key-header",
+    // X-Api-Key / Api-Key header anywhere on a line; replaced like auth-header.
+    re: /(?<![A-Za-z0-9_-])(?:X-)?Api-Key["']?[ \t]*:[ \t]*["']?[A-Za-z0-9._~+/=-]{12,}/gi,
+  },
+  {
+    type: "url-credentials",
+    // user:password in a URL (https://user:pass@host); host and path stay.
+    re: /(?<=\b[a-z][a-z0-9+.-]*:\/\/)[^\s/:@]+:[^\s/@]+(?=@)/gi,
+  },
+  {
+    type: "url-credentials",
+    // curl -u user:password / --user user:password
+    re: /(?<=\bcurl\b[^\n]*?\s(?:-u|--user)(?:[ \t]+|=)["']?)[^\s"':]+:[^\s"']+/g,
+  },
+  {
+    type: "url-token-param",
+    // ?token=… / &api_key=… query parameters; only the value is replaced.
+    re: /(?<=[?&](?:access_token|refresh_token|id_token|token|api_key|apikey|api-key|client_secret|secret|password|passwd)=)[^\s&#"'<>]{6,}/gi,
+  },
+  {
+    type: "env-secret",
+    // FOO_TOKEN=value, export X_KEY="value": upper-case variable whose last
+    // segment names a secret. Only the value is replaced; references such as
+    // $API_KEY or ${API_KEY} are left alone. Listed last so a recognizable
+    // token in the value keeps its specific type.
+    re: /(?<=\b(?:[A-Z][A-Z0-9]*_)*(?:TOKEN|KEY|SECRET|PASSWORD|PASSWD|PWD|PASS|CREDENTIALS?)[ \t]*=[ \t]*["']?)(?!\$)[^\s"'`]{6,}/g,
+  },
 ];
 
 export function redactSecrets(raw: string): RedactionResult {
