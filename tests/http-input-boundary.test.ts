@@ -37,13 +37,13 @@ async function call(method: string, path: string, body?: unknown) {
   return { status: res.status, body: text ? JSON.parse(text) : null };
 }
 
+// Every JSONL line on disk for `room`, whatever file name the store picked.
 function jsonlLines(room: string): Array<Record<string, unknown>> {
-  const file = join(dir, `${room}.jsonl`);
-  try {
-    return readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
-  } catch {
-    return [];
-  }
+  return readdirSync(dir)
+    .filter((name) => name.endsWith(".jsonl"))
+    .flatMap((name) => readFileSync(join(dir, name), "utf8").trim().split("\n").filter(Boolean))
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+    .filter((event) => event.room === room);
 }
 
 describe("routing", () => {
