@@ -542,20 +542,32 @@ export function detectMentions(content: string, participants: Participant[]): st
   // (alice@cc.dev), not a mention; "谢谢@小明" still is one.
   const pattern = /(?<![A-Za-z0-9._%+-])@([\p{L}\p{N}_-]+)/gu;
   let match: RegExpExecArray | null;
-  while ((match = pattern.exec(content)) !== null) {
-    const token = match[1].toLowerCase();
+  const matchToken = (token: string): boolean => {
     if (token === "all") {
       mentions.add("@all");
-      continue;
+      return true;
     }
+    let found = false;
     for (const participant of participants) {
       if (
         participant.identifier.toLowerCase() === token ||
         participant.name.toLowerCase() === token
       ) {
         mentions.add(participant.id);
+        found = true;
       }
     }
+    return found;
+  };
+  while ((match = pattern.exec(content)) !== null) {
+    const token = match[1].toLowerCase();
+    if (matchToken(token)) continue;
+    // Chinese has no word boundary, so "@cc帮我看下" reads as the handle
+    // "cc帮我看下". A handle that starts with ASCII falls back to its leading
+    // ASCII run ("cc"), as before non-ASCII handles existed. Handles that
+    // start with a non-ASCII character still need a space or punctuation.
+    const ascii = /^[a-z0-9_-]+/.exec(token)?.[0];
+    if (ascii && ascii !== token) matchToken(ascii);
   }
   return [...mentions];
 }

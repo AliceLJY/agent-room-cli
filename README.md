@@ -125,6 +125,8 @@ Default mode is `mentioned`.
 | `everyone` | Trigger on every non-self message |
 | `silent` | Never trigger; only buffer context |
 
+Mention handles: an ASCII handle may be followed directly by Chinese text (`@cc帮我看下` mentions `cc`). A handle that starts with a non-ASCII character, such as a Chinese name, needs a space or punctuation after it: `@小明 帮我` or `@小明，帮我` mention 小明, `@小明帮我` does not (Chinese has no word boundary to tell where the name ends).
+
 For a room with one human plus Claude Code and Codex, the default fits:
 
 ```bash
