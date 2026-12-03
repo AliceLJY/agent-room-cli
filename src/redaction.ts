@@ -34,6 +34,12 @@ const PATTERNS: PatternDef[] = [
     re: /-----BEGIN [A-Z0-9 ]+-----[\s\S]*?-----END [A-Z0-9 ]+-----/g,
   },
   {
+    // A private key pasted without its END line (cut off, or truncated by the
+    // sender): everything from BEGIN to the end of the text is key material.
+    type: "pem-block",
+    re: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(?![\s\S]*-----END [A-Z0-9 ]+-----)[\s\S]*/g,
+  },
+  {
     type: "jwt",
     re: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
   },
@@ -50,6 +56,11 @@ const PATTERNS: PatternDef[] = [
     re: /\b(?:ghp|ghs|gho|ghr|ghu)_[A-Za-z0-9]{20,}\b/g,
   },
   {
+    // Fine-grained personal access token.
+    type: "github-token",
+    re: /\bgithub_pat_[A-Za-z0-9_]{22,}/g,
+  },
+  {
     type: "aws-access-key",
     re: /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
   },
@@ -63,13 +74,23 @@ const PATTERNS: PatternDef[] = [
   },
   {
     type: "bearer-token",
-    re: /\b[Bb]earer\s+[A-Za-z0-9_.\-+/=]{16,}\b/g,
+    // Any case ("Bearer", "bearer", "BEARER"); the token may end in "=".
+    re: /\bbearer\s+[A-Za-z0-9_.\-+/=]{16,}/gi,
   },
   {
     // An "Authorization: ..." header line. Captures the whole line so the
     // credential (whatever scheme) is replaced together with the header name.
     type: "auth-header",
     re: /^[ \t]*Authorization[ \t]*:[ \t]*[^\n\r]+$/gmi,
+  },
+  {
+    // An Authorization header that is not at the start of a line: in a curl
+    // command (-H "Authorization: ..."), a quote (> Authorization: ...), a list
+    // item, or a JSON value ("Authorization": "..."). Only the header and its
+    // credential are replaced, and only when a credential-looking value
+    // follows, so prose like "the Authorization: header is required" stays.
+    type: "auth-header",
+    re: /(?<![A-Za-z0-9_-])Authorization["']?[ \t]*:[ \t]*["']?(?:[A-Za-z][A-Za-z0-9_-]*[ \t]+[A-Za-z0-9._~+/=-]{8,}|[A-Za-z0-9._~+/=-]{16,})/gi,
   },
 ];
 

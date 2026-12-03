@@ -93,3 +93,73 @@ describe("redactSecrets", () => {
     expect(result.hits).toHaveLength(2);
   });
 });
+
+// The four shapes README promises but the redactor used to miss. Fake values,
+// assembled from pieces so no complete token-shaped string is in the repo.
+describe("redactSecrets: README-promised shapes", () => {
+  const PAT = "github_" + "pat_" + "11AAAAAAA0" + "x".repeat(70);
+  const TOKEN = "abcdefghij" + "0123456789" + "KLMNOP";
+
+  it("redacts a github_pat_ token", () => {
+    const { content, hits } = redactSecrets(`use ${PAT} here`);
+    expect(content).toBe("use [REDACTED:github-token] here");
+    expect(hits[0].type).toBe("github-token");
+  });
+
+  it("does not redact the bare github_pat_ prefix mentioned in prose", () => {
+    const text = "fine-grained tokens start with github_pat_ and are longer";
+    expect(redactSecrets(text).content).toBe(text);
+  });
+
+  it.each(["Bearer", "bearer", "BEARER", "BeArEr"])("redacts a %s token in any case", (scheme) => {
+    const { content } = redactSecrets(`send ${scheme} ${TOKEN}== now`);
+    expect(content).toBe("send [REDACTED:bearer-token] now");
+  });
+
+  it("does not redact the word bearer in prose", () => {
+    const text = "the bearer of this letter is my colleague from accounting";
+    expect(redactSecrets(text).content).toBe(text);
+  });
+
+  it.each([
+    ["a curl command", `curl -H "Authorization: Basic ${TOKEN}" https://example.test`, `curl -H "[REDACTED:auth-header]" https://example.test`],
+    ["single quotes", `curl -H 'Authorization: Bearer ${TOKEN}' x`, `curl -H '[REDACTED:auth-header]' x`],
+    ["a markdown quote", `> Authorization: token ${TOKEN}`, `> [REDACTED:auth-header]`],
+    ["a list item", `- Authorization: ${TOKEN}`, `- [REDACTED:auth-header]`],
+    ["a JSON value", `{"Authorization": "Bearer ${TOKEN}", "x": 1}`, `{"[REDACTED:auth-header]", "x": 1}`],
+    ["mid-sentence, lower case", `I sent authorization: Digest ${TOKEN} to it`, `I sent [REDACTED:auth-header] to it`],
+  ])("redacts an Authorization header inside %s", (_label, input, expected) => {
+    expect(redactSecrets(input).content).toBe(expected);
+  });
+
+  it("does not redact prose that mentions an Authorization: header", () => {
+    for (const text of [
+      "You need to set the Authorization: header on every request",
+      "Check that `Authorization:` is present in the request",
+      "X-Authorization: see docs",
+    ]) {
+      expect(redactSecrets(text).content).toBe(text);
+    }
+  });
+
+  it("redacts a private key block that has no END line, to the end of the text", () => {
+    const text = "here is my key\n-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEow" + "IBAAKCAQEA\nabc";
+    expect(redactSecrets(text).content).toBe("here is my key\n[REDACTED:pem-block]");
+  });
+
+  it("does not swallow text after a complete PEM block, and catches a second, unterminated one", () => {
+    const begin = "-----BEGIN " + "PRIVATE KEY-----";
+    const end = "-----END " + "PRIVATE KEY-----";
+    const text = `${begin}\nAAAA\n${end}\nkeep this\n${begin}\nBBBB`;
+    expect(redactSecrets(text).content).toBe("[REDACTED:pem-block]\nkeep this\n[REDACTED:pem-block]");
+  });
+
+  it("does not treat an unterminated certificate or a mention of a key as a private key", () => {
+    for (const text of [
+      "-----BEGIN " + "CERTIFICATE-----\nMIIB",
+      "paste the BEGIN PRIVATE KEY line too, not just the body",
+    ]) {
+      expect(redactSecrets(text).content).toBe(text);
+    }
+  });
+});

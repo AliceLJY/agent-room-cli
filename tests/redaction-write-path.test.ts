@@ -12,10 +12,11 @@ import { RoomHub, startRoomServer } from "../src/room-server.js";
 import { JsonlRoomStore } from "../src/store.js";
 
 // Fake but correctly shaped credentials (never real).
-const OPENAI = "sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
-const GITHUB = "ghp_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
-const AWS = "AKIAABCDEFGHIJKLMNOP";
-const BEARER = "Bearer abcdefghijklmnopqrstuvwxyz012345";
+// Written as concatenations so no complete token-shaped string sits in the repo.
+const OPENAI = "sk-proj-" + "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
+const GITHUB = "ghp_" + "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
+const AWS = "AKIA" + "ABCDEFGHIJKLMNOP";
+const BEARER = "Bearer " + "abcdefghijklmnopqrstuvwxyz012345";
 
 let dir: string;
 let hub: RoomHub;
@@ -134,20 +135,20 @@ describe("redactSecrets edge cases", () => {
     expect(content).not.toContain("AbCdEfGh");
   });
 
-  // 疑似 bug：README 说会脱敏 GitHub 令牌，但 GitHub 细粒度令牌 github_pat_… 没有对应规则，原样落盘。
-  it.fails("redacts a GitHub fine-grained personal access token (github_pat_)", () => {
-    const pat = "github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWX";
+  // 曾经的 bug：README 说会脱敏 GitHub 令牌，但 GitHub 细粒度令牌 github_pat_… 没有对应规则，原样落盘。
+  it("redacts a GitHub fine-grained personal access token (github_pat_)", () => {
+    const pat = "github_" + "pat_11ABCDEFG0123456789_" + "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWX";
     expect(redactSecrets(`token ${pat} done`).content).not.toContain(pat);
   });
 
-  // 疑似 bug：auth-header 规则要求 Authorization 在行首，贴 curl 命令时
+  // 曾经的 bug：auth-header 规则要求 Authorization 在行首，贴 curl 命令时
   // `-H "Authorization: Basic <base64 用户名:密码>"` 不在行首，Basic 又没有单独规则，密码原样落盘。
-  it.fails("redacts Basic credentials inside a curl -H Authorization header", () => {
+  it("redacts Basic credentials inside a curl -H Authorization header", () => {
     const basic = "dXNlcjpzdXBlcnNlY3JldHBhc3N3b3Jk"; // user:supersecretpassword
     expect(redactSecrets(`curl -H "Authorization: Basic ${basic}" https://x`).content).not.toContain(basic);
   });
 
-  it.fails("redacts an Authorization header quoted in a markdown reply (> Authorization: …)", () => {
+  it("redacts an Authorization header quoted in a markdown reply (> Authorization: …)", () => {
     const basic = "dXNlcjpzdXBlcnNlY3JldHBhc3N3b3Jk";
     expect(redactSecrets(`> Authorization: Basic ${basic}`).content).not.toContain(basic);
   });
