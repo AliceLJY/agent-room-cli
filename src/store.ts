@@ -58,6 +58,10 @@ export class JsonlRoomStore {
     const input = fileHandle.createReadStream({ encoding: "utf8", autoClose: false });
     const lines = createInterface({ input, crlfDelay: Infinity });
     let index = 0;
+    // Events carry the redacted room name (see RoomHub). Computed once: it runs
+    // every redaction pattern, and a shared legacy file can hold many lines of
+    // other rooms.
+    const redactedRoom = redactName(room);
     try {
       for await (const line of lines) {
         index += 1;
@@ -75,8 +79,7 @@ export class JsonlRoomStore {
         }
         // A file can hold another room's lines (legacy shared file names);
         // never let them leak into this room.
-        // Events carry the redacted room name (see RoomHub).
-        if (!event || typeof event !== "object" || (event.room !== room && event.room !== redactName(room))) continue;
+        if (!event || typeof event !== "object" || (event.room !== room && event.room !== redactedRoom)) continue;
         if (event.type === "message" && typeof event.message?.content !== "string") {
           console.warn(`[agent-room] skipped message without string content in ${file}:${index}`);
           continue;
