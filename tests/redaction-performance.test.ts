@@ -24,6 +24,8 @@ describe("redaction time on adversarial input", () => {
     ["100,000 characters of ordinary text", repeatTo("今天我们讨论一下房间名 and the quick brown fox 12345 ", 100_000)],
     ["100,000 characters of near-misses for curl -u", "curl" + repeatTo(" -u", 100_000)],
     ["100,000 characters of near-misses for env assignments", repeatTo("API_TOKEN= ", 100_000)],
+    ["a 100,000-character variable name made of segments", "A_".repeat(50_000) + "TOKEN=x"],
+    ["100,000 characters of segmented names ending in =", repeatTo("A_B_C_D_E_F_G_TOKEN_H=", 100_000)],
     ["100,000 characters of near-misses for PEM blocks", repeatTo("-----BEGIN PRIVATE KEY-----\n", 100_000)],
     ["100,000 characters of near-misses for headers", repeatTo("Authorization: ", 100_000)],
     ["100,000 characters of near-misses for bearer", repeatTo("bearer ", 100_000)],

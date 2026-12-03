@@ -75,7 +75,9 @@ const PATTERNS: PatternDef[] = [
   {
     type: "bearer-token",
     // Any case ("Bearer", "bearer", "BEARER"); the token may end in "=".
-    re: /\bbearer\s+[A-Za-z0-9_.\-+/=]{16,}/gi,
+    // It must contain a digit, so "the bearer responsibilities_documentation"
+    // stays prose (a random 16+ character token without a digit is rare).
+    re: /\bbearer\s+(?=[A-Za-z0-9_.\-+/=]*\d)[A-Za-z0-9_.\-+/=]{16,}/gi,
   },
   {
     // An "Authorization: ..." header line. Captures the whole line so the
@@ -90,7 +92,10 @@ const PATTERNS: PatternDef[] = [
     // credential are replaced, and only when a credential-looking value
     // follows, so prose like "the Authorization: header is required" stays.
     type: "auth-header",
-    re: /(?<![A-Za-z0-9_-])Authorization["']?[ \t]*:[ \t]*["']?(?:[A-Za-z][A-Za-z0-9_-]*[ \t]+[A-Za-z0-9._~+/=-]{8,}|[A-Za-z0-9._~+/=-]{16,})/gi,
+    // A known scheme (Basic, Bearer, ...) takes any credential; an unknown
+    // word, or no scheme, only a credential with a digit or + / =, so
+    // "the Authorization: required parameter" stays prose.
+    re: /(?<![A-Za-z0-9_-])Authorization["']?[ \t]*:[ \t]*["']?(?:(?:basic|bearer|digest|token|negotiate|ntlm|apikey|oauth|hawk|aws4-hmac-sha256)[ \t]+[A-Za-z0-9._~+/=-]{8,}|[A-Za-z][A-Za-z0-9_-]*[ \t]+(?=[A-Za-z0-9._~+/=-]*[0-9+/=])[A-Za-z0-9._~+/=-]{8,}|(?=[A-Za-z0-9._~+/=-]*[0-9+/=])[A-Za-z0-9._~+/=-]{16,})/gi,
   },
   {
     type: "github-token",
@@ -117,8 +122,9 @@ const PATTERNS: PatternDef[] = [
   },
   {
     type: "telegram-bot-token",
-    // <bot id>:<35-char secret>
-    re: /(?<![A-Za-z0-9_:])\d{6,12}:[A-Za-z0-9_-]{33,37}(?![A-Za-z0-9_-])/g,
+    // <bot id>:<35-char secret>. The secret is mixed case; requiring an
+    // upper-case letter keeps "build 20261204:<hex digest>" out.
+    re: /(?<![A-Za-z0-9_:])\d{6,12}:(?=[A-Za-z0-9_-]*[A-Z])[A-Za-z0-9_-]{33,37}(?![A-Za-z0-9_-])/g,
   },
   {
     type: "api-key-header",
@@ -144,11 +150,14 @@ const PATTERNS: PatternDef[] = [
   },
   {
     type: "env-secret",
-    // FOO_TOKEN=value, export X_KEY="value": upper-case variable whose last
-    // segment names a secret. Only the value is replaced; references such as
-    // $API_KEY or ${API_KEY} are left alone. Listed last so a recognizable
-    // token in the value keeps its specific type.
-    re: /(?<=\b(?:[A-Z][A-Z0-9]*_)*(?:TOKEN|KEY|SECRET|PASSWORD|PASSWD|PWD|PASS|CREDENTIALS?)[ \t]{0,8}=[ \t]{0,8}["']?)(?!\$)[^\s"'`]{6,}/g,
+    // FOO_TOKEN=value, export OPENAI_API_KEY="value": an upper-case variable
+    // with a segment that names a credential (TOKEN, SECRET, PASSWORD, PASSWD,
+    // API_KEY, APIKEY, ACCESS_KEY, PRIVATE_KEY, CREDENTIAL(S), AUTH). A bare
+    // *_KEY (SORT_KEY, CACHE_KEY) or PWD is ordinary configuration. Only the
+    // value is replaced, and not when it is a reference ($API_KEY), a path,
+    // a number, or shorter than 8 characters (true, false, hunter2).
+    // Listed last so a recognizable token in the value keeps its own type.
+    re: /(?<=\b(?:[A-Z0-9]+_)*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIALS?|AUTH)(?:_[A-Z0-9]+)*[ \t]{0,8}=[ \t]{0,8}["']?)(?!\$)(?![~.]{0,2}\/)(?![0-9.]+(?![^\s"'`]))[^\s"'`]{8,}/g,
   },
 ];
 
