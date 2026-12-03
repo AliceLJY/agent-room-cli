@@ -197,7 +197,9 @@ agent 会自己 Read 那份 markdown。relay 不会主动把旧上下文塞进�
 
 ## 写入时的密钥剔除
 
-每一条进入房间的消息在落到 JSONL transcript、推上 SSE 流、进入 `catch_up` buffer 之前，都会先过一层保守的 pattern 匹配。目前覆盖 PEM block（包括只贴了 BEGIN、没有 END 的私钥）、JWT、常见 API key 和令牌（OpenAI / Anthropic / GitHub 含 `github_pat_` / GitLab `glpat-` / AWS / Google / Slack 含 `xapp-` / Stripe `sk_live_` 与 `rk_live_` / npm / Hugging Face / Telegram 机器人令牌）、任意大小写的 bearer token、出现在任何位置的 `Authorization:` 与 `X-Api-Key:` header（curl 命令、引用、JSON 里都算）、URL 里的凭据（`user:pass@`、`?token=`、`?api_key=`）、`curl -u 用户:密码`，以及 `FOO_TOKEN=…` 这类名字表明是密钥的环境变量赋值。参与者名、发送者名和房间名在落盘和发给客户端之前也过同一层脱敏。命中的部分会替换成 `[REDACTED:<type>]`，服务端会 warn 一行命中摘要。
+每一条进入房间的消息在落到 JSONL transcript、推上 SSE 流、进入 `catch_up` buffer 之前，都会先过一层保守的 pattern 匹配。目前覆盖 PEM block（包括只贴了 BEGIN、没有 END 的私钥）、JWT、常见 API key 和令牌（OpenAI / Anthropic / GitHub 含 `github_pat_` / GitLab `glpat-` / AWS / Google / Slack 含 `xapp-` / Stripe `sk_live_` 与 `rk_live_` / npm / Hugging Face / Telegram 机器人令牌）、任意大小写的 bearer token、出现在任何位置的 `Authorization:` 与 `X-Api-Key:` header（curl 命令、引用、JSON 里都算）、URL 里的凭据（`user:pass@`、`?token=`、`?api_key=`、`?sig=`/`?signature=`）、小写的 `api_key=`/`apikey=` 表单字段、Slack 的 webhook 地址（`hooks.slack.com/services/…`）、`curl -u 用户:密码`，以及 `FOO_TOKEN=…`、`OPENAI_API_KEY=…` 这类变量名明确指向凭据的环境变量赋值（单独以 `_KEY` 结尾的如 `SORT_KEY`、以及 `PWD` 不算；值是路径、纯数字或少于 8 个字符时也不遮）。参与者名、发送者名和房间名在落盘和发给客户端之前也过同一层脱敏。命中的部分会替换成 `[REDACTED:<type>]`，服务端会 warn 一行命中摘要。
+
+有意不遮的两种：不跟在 `Authorization:` 后面的 `Basic <base64>`（太容易和普通文本混淆），以及 Stripe 的测试密钥 `sk_test_…`（只能访问测试数据）。
 
 这一层对应 design-principles §3a 的写入侧防线——secret 一旦进入 transcript，在归档 / catch_up 里也可能被读出来，撤回成本极高，所以过滤必须在第一次写入之前发生。pattern 集合刻意保守，要扩也优先新增 pattern + 测试，而不是加熵启发；即使没有出现脱敏警告，也要把 transcript 当敏感内容看待。
 

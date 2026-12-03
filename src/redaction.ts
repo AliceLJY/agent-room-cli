@@ -146,7 +146,20 @@ const PATTERNS: PatternDef[] = [
   {
     type: "url-token-param",
     // ?token=… / &api_key=… query parameters; only the value is replaced.
-    re: /(?<=[?&](?:access_token|refresh_token|id_token|token|api_key|apikey|api-key|client_secret|secret|password|passwd)=)[^\s&#"'<>]{6,}/gi,
+    re: /(?<=[?&](?:access_token|refresh_token|id_token|token|api_key|apikey|api-key|client_secret|secret|password|passwd|sig|signature)=)[^\s&#"'<>]{6,}/gi,
+  },
+  {
+    type: "url-token-param",
+    // A lower-case api_key= / apikey= form field or body that does not start
+    // with ? or & (curl -d "api_key=…", apikey=…&format=json). Upper-case
+    // API_KEY= is the env-secret rule's; $references and <placeholders> stay.
+    re: /(?<=(?<![A-Za-z0-9_.-])(?:api_key|apikey)=)(?!\$)[^\s&#"'<>]{8,}/g,
+  },
+  {
+    type: "slack-webhook",
+    // https://hooks.slack.com/services/T…/B…/<secret>: the whole path is the
+    // credential; the host stays so the reader knows what it was.
+    re: /(?<=\bhooks\.slack\.com\/services\/)[A-Za-z0-9_\/-]{20,}/g,
   },
   {
     type: "env-secret",
