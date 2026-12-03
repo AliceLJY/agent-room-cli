@@ -56,6 +56,17 @@ The server bounds its long-lived in-memory state while leaving the append-only J
 
 All values must be positive integers. Override the defaults with `AGENT_ROOM_MAX_LOADED_ROOMS`, `AGENT_ROOM_MAX_MESSAGES_PER_ROOM`, `AGENT_ROOM_MAX_EVENTS_PER_ROOM`, and `AGENT_ROOM_REQUEST_TIMEOUT_MS` before starting `agent-room`.
 
+## Upgrade Notes
+
+- **tmux sessions started by an older version are not recognized after upgrading.** Names that contain non-ASCII characters (for example a Chinese agent name or room name) now map to different tmux session names. The new version neither finds nor closes sessions named under the old rules, and the agents inside them keep running. List and close them by hand:
+
+```bash
+tmux ls
+tmux kill-session -t <old-session-name>
+```
+
+- **Old log files are kept and only read.** Logs written under the old file names stay in the data directory unchanged; their messages are still replayed for the room they belong to, and new messages go to the new file names.
+
 ## Install
 
 From a local checkout (clone and build — `npm install -g github:...` does not install devDependencies like `tsc` during global git-dep preparation):

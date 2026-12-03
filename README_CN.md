@@ -54,6 +54,17 @@ cc> Updated recommendation...
 
 所有配置值都必须是正整数。启动 `agent-room` 前可用 `AGENT_ROOM_MAX_LOADED_ROOMS`、`AGENT_ROOM_MAX_MESSAGES_PER_ROOM`、`AGENT_ROOM_MAX_EVENTS_PER_ROOM` 和 `AGENT_ROOM_REQUEST_TIMEOUT_MS` 覆盖默认值。
 
+## 升级注意
+
+- **旧版本启动的 tmux 会话，升级后新版本不认识。** 名字里含非 ASCII 字符（比如中文的 agent 名或房间名）时，对应的 tmux 会话名变了。新版本既找不到、也不会自动关闭按旧规则命名的会话，里面的 agent 会继续跑。需要手动查看并关闭：
+
+```bash
+tmux ls
+tmux kill-session -t <旧会话名>
+```
+
+- **旧日志文件保留、只读。** 按旧文件名写下的日志原样留在数据目录里，重放时照样读出、并只归属到它自己的房间；新消息写到新文件名。
+
 ## 安装
 
 从本地 checkout 克隆并编译安装（`npm install -g github:...` 在全局准备 git 依赖时不会安装 `tsc` 等 devDependencies，会导致编译失败）：
