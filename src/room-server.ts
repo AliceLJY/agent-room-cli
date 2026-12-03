@@ -518,7 +518,8 @@ function assertSendMessageInput(input: unknown): asserts input is SendMessageInp
 
 export function detectMentions(content: string, participants: Participant[]): string[] {
   const mentions = new Set<string>();
-  const pattern = /@([a-zA-Z0-9_-]+)/g;
+  // Handles may be in any script ("@小明"), so match Unicode letters/digits.
+  const pattern = /@([\p{L}\p{N}_-]+)/gu;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(content)) !== null) {
     const token = match[1].toLowerCase();

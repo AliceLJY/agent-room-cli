@@ -110,9 +110,11 @@ describe("registration through the CLI's id scheme", () => {
     expect(snapshot.participants.map((p) => p.name).sort()).toEqual(["小明", "小红"]);
   });
 
-  it.fails("lets a participant with a Chinese name be @mentioned by that name", () => {
+  it("lets a participant with a Chinese name be @mentioned by that name", () => {
     const xiaoming = participant("p_xm", slugifyName("小明"), "小明");
     expect(detectMentions("@小明 帮我看一下", [xiaoming])).toEqual(["p_xm"]);
+    expect(detectMentions("谢谢@小明，收到", [xiaoming])).toEqual(["p_xm"]);
+    expect(detectMentions("@小明明 你好", [xiaoming])).toEqual([]);
   });
 });
 
