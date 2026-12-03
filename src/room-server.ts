@@ -191,6 +191,7 @@ export class RoomHub {
   }
 
   async sendMessage(room: string, input: SendMessageInput): Promise<RoomMessage> {
+    assertSendMessageInput(input);
     const state = await this.getRoom(room);
     return this.runMutation(state, async () => {
       const sender = state.participants.get(input.senderId);
@@ -504,6 +505,15 @@ function resolvePositiveInteger(
     throw new Error(`${name} must be a positive integer`);
   }
   return candidate;
+}
+
+function assertSendMessageInput(input: unknown): asserts input is SendMessageInput {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new HttpError(400, "message body must be a JSON object");
+  }
+  if (typeof (input as { content?: unknown }).content !== "string") {
+    throw new HttpError(400, "content must be a string");
+  }
 }
 
 export function detectMentions(content: string, participants: Participant[]): string[] {

@@ -2,7 +2,7 @@
 // machine (and anything on the network under --unsafe-no-auth) can send it
 // arbitrary JSON. These tests cover what malformed but well-formed-JSON input
 // does to the room, its log, and its archive.
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -123,32 +123,33 @@ describe("POST /rooms/:room/messages body validation", () => {
     expect(res.body.senderName).toBe("alice");
   });
 
-  it("answers a non-string content with an error and stores nothing", async () => {
-    const res = await call("POST", "/rooms/dev/messages", { senderId: "p_x", senderType: "human", content: 12345 });
-    expect(res.status).toBeGreaterThanOrEqual(400);
-    expect(jsonlLines("dev")).toEqual([]);
-  });
-
-  // 疑似 bug：content 缺失时服务器回 200 并把 content 为空的消息写进 JSONL。
-  // 之后宿主退出归档时 renderMessage 对 undefined 调 trimEnd() 抛错，整个房间的归档失败；
-  // agent 端 buildInjectionPrompt 对 trigger.content.trim() 也会抛错。
-  it.fails("rejects a message without content with 4xx and stores nothing", async () => {
-    const res = await call("POST", "/rooms/dev/messages", { senderId: "p_x", senderType: "human" });
-    expect(res.status).toBeGreaterThanOrEqual(400);
-    expect(res.status).toBeLessThan(500);
-    expect(jsonlLines("dev")).toEqual([]);
-  });
-
-  // 同一个疑似 bug 的另一种入口：JSON 数组或字符串也会被当成「没有 content 的消息」存下来。
-  it.fails("rejects a JSON array or string body with 4xx and stores nothing", async () => {
-    for (const body of [[], "text"]) {
-      const res = await call("POST", "/rooms/dev/messages", body);
-      expect(res.status, JSON.stringify(body)).toBeGreaterThanOrEqual(400);
+  it("answers a non-string content with 400 and stores nothing", async () => {
+    for (const content of [12345, null, ["a"], { text: "a" }, true]) {
+      const res = await call("POST", "/rooms/dev/messages", { senderId: "p_x", senderType: "human", content });
+      expect(res.status, JSON.stringify(content)).toBe(400);
     }
     expect(jsonlLines("dev")).toEqual([]);
   });
 
-  it.fails("still archives the room after someone posted a message without content", async () => {
+  // 曾经的 bug：content 缺失时服务器回 200 并把 content 为空的消息写进 JSONL。
+  // 之后宿主退出归档时 renderMessage 对 undefined 调 trimEnd() 抛错，整个房间的归档失败；
+  // agent 端 buildInjectionPrompt 对 trigger.content.trim() 也会抛错。
+  it("rejects a message without content with 4xx and stores nothing", async () => {
+    const res = await call("POST", "/rooms/dev/messages", { senderId: "p_x", senderType: "human" });
+    expect(res.status).toBe(400);
+    expect(jsonlLines("dev")).toEqual([]);
+  });
+
+  // 同一个疑似 bug 的另一种入口：JSON 数组或字符串也会被当成「没有 content 的消息」存下来。
+  it("rejects a JSON array or string body with 4xx and stores nothing", async () => {
+    for (const body of [[], "text", 42, true]) {
+      const res = await call("POST", "/rooms/dev/messages", body);
+      expect(res.status, JSON.stringify(body)).toBe(400);
+    }
+    expect(jsonlLines("dev")).toEqual([]);
+  });
+
+  it("still archives the room after someone posted a message without content", async () => {
     await call("POST", "/rooms/dev/messages", { senderId: "p_x", senderType: "human", content: "real message" });
     await call("POST", "/rooms/dev/messages", { senderId: "p_x", senderType: "human" });
     const snapshot = await hub.snapshot("dev");
@@ -158,9 +159,30 @@ describe("POST /rooms/:room/messages body validation", () => {
   it("rejects a JSON null body with an error and stores nothing", async () => {
     for (const body of [null]) {
       const res = await call("POST", "/rooms/dev/messages", body);
-      expect(res.status, JSON.stringify(body)).toBeGreaterThanOrEqual(400);
+      expect(res.status, JSON.stringify(body)).toBe(400);
     }
     expect(jsonlLines("dev")).toEqual([]);
+  });
+
+  it("skips a content-less line already in the log on replay and in the archive, with a warning", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await call("POST", "/rooms/dev/messages", { senderId: "p_x", senderType: "human", content: "before" });
+    // A line written by an older server that accepted a message without content.
+    const [file] = readdirSync(dir).filter((name) => name.endsWith(".jsonl"));
+    const bad = { id: "evt_bad", room: "dev", type: "message", createdAt: "2026-12-03T00:00:00.000Z",
+      message: { id: "msg_bad", room: "dev", senderId: "p_x", senderName: "x", senderType: "human", mentions: [], createdAt: "2026-12-03T00:00:00.000Z" } };
+    appendFileSync(join(dir, file), JSON.stringify(bad) + "\n", "utf8");
+
+    const restarted = new RoomHub(new JsonlRoomStore(dir));
+    const snapshot = await restarted.snapshot("dev");
+    expect(snapshot.messages.map((m) => m.content)).toEqual(["before"]);
+    expect(warn.mock.calls.some(([line]) => String(line).includes("without string content"))).toBe(true);
+
+    warn.mockClear();
+    const markdown = renderArchiveMarkdown({ ...snapshot, messages: [...snapshot.messages, bad.message as never] });
+    expect(markdown).toContain("before");
+    expect(markdown).toContain("message_count: 1");
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 });
 

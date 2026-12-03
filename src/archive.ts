@@ -58,7 +58,13 @@ function shortId(): string {
 }
 
 export function renderArchiveMarkdown(snapshot: RoomSnapshot, now: Date = new Date()): string {
-  const messages = snapshot.messages;
+  // A malformed message (e.g. one written by an older server without content)
+  // must not fail the whole room's archive; skip it and say so.
+  const messages = snapshot.messages.filter((m) => typeof m?.content === "string");
+  const skipped = snapshot.messages.length - messages.length;
+  if (skipped > 0) {
+    console.warn(`[agent-room] archive of room="${snapshot.room}" skipped ${skipped} message(s) without string content`);
+  }
   const first = messages[0]?.createdAt ?? now.toISOString();
   const last = messages[messages.length - 1]?.createdAt ?? now.toISOString();
 

@@ -71,6 +71,10 @@ export class JsonlRoomStore {
         // A file can hold another room's lines (legacy shared file names);
         // never let them leak into this room.
         if (!event || typeof event !== "object" || event.room !== room) continue;
+        if (event.type === "message" && typeof event.message?.content !== "string") {
+          console.warn(`[agent-room] skipped message without string content in ${file}:${index}`);
+          continue;
+        }
         onEvent(event);
       }
     } finally {
